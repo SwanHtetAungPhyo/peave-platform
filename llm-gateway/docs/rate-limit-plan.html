@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gateway rate limiting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineer's implementation note, plain and exact, nothing decorative
+   IDEA: a bucket of request tokens, the thing the Lua script actually keeps in Redis
+   PICTURE: a live bucket you can drain and watch refill, with the headers each request gets
+   COLOUR and TYPE: white, ink, signal green band, mist panels; Space Grotesk + Inter, JetBrains Mono for code
+   LAYOUT: green band with finding + simulator, then plug-in point, files, steps with code, fixes, decisions */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--soft:light-dark(#4a4f57,#a7bcb0);
+--green:light-dark(#00a862,#00754a);--onGreen:#fff;--mist:light-dark(#eafaf2,#0d2318);
+--line:light-dark(#dfe6e2,#1d3a2a);--card:light-dark(#fff,#0b1c13);--code:light-dark(#0f1a14,#030a06);--codeInk:#d8f0e2;
+--red:light-dark(#d4363b,#ff6b6f);--accent:light-dark(#007a47,#3fd895)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.6vw,50px);max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+h3{font-size:20px;margin:30px 0 8px}
+p{max-width:68ch;margin:0 0 14px}
+code{font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+p code,li code,td code{background:var(--mist);padding:1px 5px;border-radius:4px;font-size:13.5px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--green);color:var(--onGreen)}
+.hero p{font-size:17px;opacity:.95;margin-top:16px}
+.hero p code{background:rgba(255,255,255,.18);color:#fff}
+.sim{margin-top:28px;background:var(--card);color:var(--ink);border-radius:14px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0;overflow:hidden;box-shadow:0 18px 40px -20px rgba(0,0,0,.45)}
+.stage{padding:22px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:center;border-right:1px solid var(--line)}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.read{display:grid;gap:14px;align-content:center;min-width:150px}
+.big{font:600 clamp(44px,6vw,64px)/1 "Space Grotesk",sans-serif}
+.lab{font-size:13px;color:var(--soft)}
+.ctl{display:grid;gap:4px}
+.ctl input{width:100%;accent-color:var(--green);height:28px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--mist);color:var(--ink);cursor:pointer}
+button.pri{background:var(--green);border-color:var(--green);color:#fff}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.log{padding:22px;display:flex;flex-direction:column;gap:8px;background:var(--mist)}
+.log h3{margin:0 0 6px;font-size:16px}
+.row{font:13.5px/1.45 "JetBrains Mono",monospace;padding:8px 10px;border-radius:8px;background:var(--card);border-left:4px solid var(--green);animation:pop .25s ease-out}
+.row.no{border-left-color:var(--red)}
+.row b{font-weight:500}.row.no b{color:var(--red)}
+.empty{color:var(--soft);font-size:14px}
+@keyframes pop{from{transform:translateY(-4px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.row{animation:none}}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+nav.scroll a{color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:500}
+nav.scroll a:hover{background:var(--mist)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 8px}
+.chip{padding:10px 14px;border-radius:10px;background:var(--mist);font-weight:500;font-size:15px}
+.chip small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.chip.new{background:var(--green);color:#fff}.chip.new small{color:#e6fff2}
+.arr{color:var(--soft)}
+table{border-collapse:collapse;width:100%;margin:12px 0 8px;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--soft)}
+.tag{font-size:13px;font-weight:600;color:var(--accent);white-space:nowrap}
+.step{border-top:1px solid var(--line);padding-top:6px;margin-top:26px}
+.cb{position:relative;margin:10px 0 6px}
+.cb pre{background:var(--code);color:var(--codeInk);padding:16px 18px;border-radius:10px;margin:0;font:13.5px/1.55 "JetBrains Mono",monospace;max-height:560px}
+.cb .path{font:13px "JetBrains Mono",monospace;color:var(--soft);margin-bottom:6px;display:flex;justify-content:space-between;align-items:end;gap:10px}
+.cb button{min-height:36px;padding:0 12px;font-size:13px}
+ul{padding-left:20px;max-width:70ch}li{margin:6px 0}
+.note{background:var(--mist);border-radius:10px;padding:14px 16px;max-width:70ch}
+footer{color:var(--soft);font-size:14px}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:72px}
+@media(max-width:760px){.sim{grid-template-columns:minmax(0,1fr)}.stage{border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:600px){.stage{grid-template-columns:minmax(0,1fr)}.fig{min-height:220px}.arr{display:none}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band hero"><div class="wrap">
+  <h1>Rate-limit each team with a Redis token bucket, checked right after auth</h1>
+  <p>Your snippet works with a few changes. Add a <code>ratelimit</code> service package with the Lua script, rewrite the middleware for gin, have <code>auth()</code> put the team on the context, and pass a Redis client in from <code>main.go</code>. If Redis is down, each gateway process falls back to its own in-memory bucket.</p>
+
+  <div class="sim" aria-label="Token bucket simulator">
+    <div class="stage">
+      <div class="fig"><svg id="bucket" role="img" aria-label="Bucket of tokens"></svg></div>
+      <div class="read">
+        <div><div class="big" id="rem">5</div><div class="lab">tokens left, i.e. X-RateLimit-Remaining</div></div>
+        <div class="ctl"><label class="lab" for="cap">Capacity (burst): <b id="capv">5</b></label><input id="cap" type="range" min="1" max="20" step="1" value="5"></div>
+        <div class="ctl"><label class="lab" for="rate">Refill: <b id="ratev">1</b> token/s</label><input id="rate" type="range" min="0.5" max="5" step="0.5" value="1"></div>
+        <div class="btns"><button class="pri" id="one">Send request</button><button id="five">Burst ×5</button></div>
+      </div>
+    </div>
+    <div class="log" aria-live="polite">
+      <h3>Responses from the gateway</h3>
+      <div id="log"><div class="empty">Send a few requests quickly to use up the bucket. When it runs out you get a 429 with Retry-After.</div></div>
+    </div>
+  </div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#where">Where it plugs in</a><a href="#files">Files</a><a href="#s1">1 Deps</a><a href="#s2">2 Lua</a><a href="#s3">3 Limiter</a><a href="#s4">4 Auth</a><a href="#s5">5 Middleware</a><a href="#s6">6 Wiring</a><a href="#s7">7 Test</a><a href="#fixes">Fixes to the snippet</a><a href="#decide">Decisions</a>
+</nav>
+
+<main>
+<section class="band" id="where"><div class="wrap">
+  <h2>Where it plugs in</h2>
+  <p>The gin group in <code>internal/server/server.go</code> runs trace → auth → OpenAPI validation. Put the rate limiter right after auth. That's the first point where the team is known, and it comes before the gateway parses the body or calls anything upstream, so a request that gets rejected costs almost nothing.</p>
+  <div class="flow">
+    <div class="chip">traceID()<small>X-Trace-Id</small></div><span class="arr">→</span>
+    <div class="chip">auth()<small>now sets <code>team</code></small></div><span class="arr">→</span>
+    <div class="chip new">rateLimit()<small>new: 429 + Retry-After</small></div><span class="arr">→</span>
+    <div class="chip">OpenAPI validator</div><span class="arr">→</span>
+    <div class="chip">CreateChatCompletion</div>
+  </div>
+  <p class="lab">Your spec already declares the <code>429 RateLimited</code> response with an integer <code>Retry-After</code> header, so you don't need to change the spec.</p>
+</div></section>
+
+<section class="band" id="files" style="padding-top:0"><div class="wrap">
+  <h2>Files</h2>
+  <table class="stack">
+    <thead><tr><th>File</th><th>Change</th><th>What it does</th></tr></thead>
+    <tbody id="files-b"></tbody>
+  </table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap" id="steps"></div></section>
+
+<section class="band" id="fixes" style="background:var(--mist)"><div class="wrap">
+  <h2>What changed from your snippet, and why</h2>
+  <table class="stack">
+    <thead><tr><th>In the snippet</th><th>In this version</th><th>Why</th></tr></thead>
+    <tbody id="fix-b"></tbody>
+  </table>
+</div></section>
+
+<section class="band" id="decide"><div class="wrap">
+  <h2>Decisions to make before you merge</h2>
+  <ul>
+    <li><b>Fail open or fail closed.</b> This version fails open: while Redis is down, each replica limits on its own, so with N replicas a team can get up to N× its limit. If you'd rather turn traffic away than overspend upstream, return a 503 when <code>err != nil</code>.</li>
+    <li><b>Where the team comes from.</b> For now it's read from the key string <code>gk_&lt;team&gt;_&lt;scope&gt;_&lt;secret&gt;</code>, which anyone can forge. Once the key lookup is in place, take the team from the stored key record. Also, a team name that contains <code>_</code> would break the parsing.</li>
+    <li><b>Per key or per team.</b> The bucket is per team, so every key a team has shares one limit. To limit each key separately, use the key's ID in the bucket key instead.</li>
+    <li><b>Requests vs. tokens.</b> <code>cost</code> is 1 per request. For a budget based on model tokens, call <code>Allow</code> again from the handler with the estimated prompt tokens and a separate key such as <code>rl:{team}:tok</code>. Don't reuse <code>:req</code>.</li>
+    <li><b>Where limits are stored.</b> They're hard-coded in <code>main.go</code> for now. Move them into config or the database when you build key management. <code>Limits.Get</code> is the only place that needs to change.</li>
+  </ul>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap">Tested on a scratch module with go-redis v9.24.1, x/time v0.16.0 and miniredis v2.41.0. <code>go vet</code> is clean and both tests pass. The snippets on this page haven't been applied to your repo yet.</div></footer>
+</main>
+
+<script type="text/plain" id="c-deps">go get github.com/redis/go-redis/v9@v9.24.1 golang.org/x/time@v0.16.0
+go get github.com/alicebob/miniredis/v2@v2.41.0   # tests only
+go mod tidy</script>
+
+<script type="text/plain" id="c-lua">-- KEYS[1]  bucket key
+-- ARGV[1]  capacity (max tokens)
+-- ARGV[2]  refill rate, tokens per second
+-- ARGV[3]  cost of this request
+local capacity = tonumber(ARGV[1])
+local rate     = tonumber(ARGV[2])
+local cost     = tonumber(ARGV[3])
+
+-- Use Redis' clock so every gateway replica agrees on "now".
+local t   = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+
+local b      = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local tokens = tonumber(b[1])
+local ts     = tonumber(b[2])
+if tokens == nil then
+  tokens, ts = capacity, now
+end
+
+-- Refill for the time since the last call, capped at capacity.
+tokens = math.min(capacity, tokens + math.max(0, now - ts) * rate / 1000)
+
+local allowed, retry = 0, 0
+if tokens >= cost then
+  tokens  = tokens - cost
+  allowed = 1
+else
+  retry = math.ceil((cost - tokens) * 1000 / rate)
+end
+
+redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'ts', now)
+-- Drop idle buckets once they would be full again anyway.
+redis.call('PEXPIRE', KEYS[1], math.ceil(capacity * 1000 / rate) + 1000)
+
+return { allowed, math.floor(tokens), retry }</script>
+
+<script type="text/plain" id="c-lim">package ratelimit
+
+import (
+	"context"
+	_ "embed"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/time/rate"
+)
+
+//go:embed token_bucket.lua
+var tokenBucketLua string
+
+var tokenBucket = redis.NewScript(tokenBucketLua)
+
+// Limit is a token bucket: bursts of up to Capacity, refilled at PerSec.
+// Keep PerSec > 0 and cost <= Capacity.
+type Limit struct{ Capacity, PerSec float64 }
+
+// Limits maps a team to its Limit, with a default for everyone else.
+type Limits struct {
+	Default Limit
+	PerTeam map[string]Limit
+}
+
+func (l Limits) Get(team string) Limit {
+	if v, ok := l.PerTeam[team]; ok {
+		return v
+	}
+	return l.Default
+}
+
+type Decision struct {
+	Allowed    bool
+	Limit      int64
+	Remaining  int64
+	RetryAfter time.Duration
+}
+
+type Limiter struct {
+	rdb   redis.Scripter
+	local *localLimiter
+}
+
+func New(rdb redis.Scripter) *Limiter {
+	return &Limiter{rdb: rdb, local: &localLimiter{m: map[string]*rate.Limiter{}}}
+}
+
+// Allow spends cost tokens from the team's bucket. On a Redis error it still
+// returns a usable Decision from the in-memory fallback, plus the error.
+func (l *Limiter) Allow(ctx context.Context, team string, lim Limit, cost int) (Decision, error) {
+	key := "rl:{" + team + "}:req" // {team} = hash tag, keeps a team's keys on one Cluster slot
+	res, err := tokenBucket.Run(ctx, l.rdb, []string{key},
+		lim.Capacity, lim.PerSec, cost).Int64Slice()
+	if err != nil {
+		return l.local.Allow(team, lim, cost), err // fail open: in-memory fallback
+	}
+	return Decision{
+		Allowed:    res[0] == 1,
+		Limit:      int64(lim.Capacity),
+		Remaining:  res[1],
+		RetryAfter: time.Duration(res[2]) * time.Millisecond,
+	}, nil
+}
+
+// localLimiter is a per-process token bucket used only while Redis is unreachable.
+type localLimiter struct {
+	mu sync.Mutex
+	m  map[string]*rate.Limiter
+}
+
+func (l *localLimiter) Allow(team string, lim Limit, cost int) Decision {
+	l.mu.Lock()
+	rl, ok := l.m[team]
+	if !ok || rl.Burst() != int(lim.Capacity) || float64(rl.Limit()) != lim.PerSec {
+		rl = rate.NewLimiter(rate.Limit(lim.PerSec), int(lim.Capacity))
+		l.m[team] = rl
+	}
+	l.mu.Unlock()
+
+	now := time.Now()
+	d := Decision{Limit: int64(lim.Capacity)}
+	r := rl.ReserveN(now, cost)
+	switch delay := r.DelayFrom(now); {
+	case !r.OK(): // cost > burst: can never pass
+		d.RetryAfter = time.Second
+	case delay > 0:
+		r.CancelAt(now) // don't hold tokens for a request we're rejecting
+		d.RetryAfter = delay
+	default:
+		d.Allowed = true
+	}
+	d.Remaining = int64(math.Max(0, math.Floor(rl.TokensAt(now))))
+	return d
+}</script>
+
+<script type="text/plain" id="c-auth">const teamCtxKey = "team"
+
+// auth is a placeholder bearer check. Keys look like gk_<team>_<scope>_<secret>.
+func auth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		parts := strings.SplitN(token, "_", 4)
+		if !ok || len(parts) != 4 || parts[0] != "gk" || parts[1] == "" {
+			abortError(c, http.StatusUnauthorized, "authentication_error", "missing or invalid gateway key")
+			return
+		}
+		// TODO: look up token; take the team from the stored key, not the string.
+		c.Set(teamCtxKey, parts[1])
+		c.Next()
+	}
+}</script>
+
+<script type="text/plain" id="c-mw">// add to imports: "log", "math", "strconv",
+//                 "peave.ai.llm.gateway/internal/services/ratelimit"
+
+// rateLimit spends one token from the team's bucket per request.
+func rateLimit(rl *ratelimit.Limiter, limits ratelimit.Limits) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		team := c.GetString(teamCtxKey)
+		d, err := rl.Allow(c.Request.Context(), team, limits.Get(team), 1)
+		if err != nil {
+			// d is the in-memory fallback's answer; keep serving.
+			log.Printf("ratelimit: redis unavailable, using local bucket: %v", err)
+		}
+		c.Header("X-RateLimit-Limit", strconv.FormatInt(d.Limit, 10))
+		c.Header("X-RateLimit-Remaining", strconv.FormatInt(d.Remaining, 10))
+		if !d.Allowed {
+			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(d.RetryAfter.Seconds()))))
+			abortError(c, http.StatusTooManyRequests, "rate_limit_error", "rate limit exceeded")
+			return
+		}
+		c.Next()
+	}
+}</script>
+
+<script type="text/plain" id="c-srv">// Middleware order: trace -> auth -> rate limit -> OpenAPI validation -> strict handler.
+func New(h api.StrictServerInterface, rl *ratelimit.Limiter, limits ratelimit.Limits) (*gin.Engine, error) {
+	// ... unchanged ...
+	v := r.Group("",
+		traceID(),
+		auth(),
+		rateLimit(rl, limits),
+		ginmiddleware.OapiRequestValidatorWithOptions(spec, &ginmiddleware.Options{
+			// ... unchanged ...
+		}),
+	)
+	// ... unchanged ...
+}</script>
+
+<script type="text/plain" id="c-main">// add to imports: "github.com/redis/go-redis/v9",
+//                 "peave.ai.llm.gateway/internal/services/ratelimit"
+
+	guards := guardrail.NewGuards()
+
+	// Short timeouts: when Redis is slow we want the fallback fast, not a stalled request.
+	rdb := redis.NewClient(&redis.Options{
+		Addr:         envOr("REDIS_ADDR", "localhost:6379"),
+		DialTimeout:  200 * time.Millisecond,
+		ReadTimeout:  100 * time.Millisecond,
+		WriteTimeout: 100 * time.Millisecond,
+		MaxRetries:   1,
+	})
+	defer rdb.Close()
+
+	limits := ratelimit.Limits{
+		Default: ratelimit.Limit{Capacity: 60, PerSec: 1}, // burst 60, 60/min sustained
+		PerTeam: map[string]ratelimit.Limit{
+			// "acme": {Capacity: 300, PerSec: 5},
+		},
+	}
+
+	r, err := server.New(handlers.New(guards), ratelimit.New(rdb), limits)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// ... rest of main unchanged ...
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}</script>
+
+<script type="text/plain" id="c-test">package ratelimit
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+)
+
+func TestAllowRedis(t *testing.T) {
+	mr := miniredis.RunT(t)
+	l := New(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	lim := Limit{Capacity: 3, PerSec: 1}
+	ctx := context.Background()
+
+	for i := range 3 {
+		d, err := l.Allow(ctx, "acme", lim, 1)
+		if err != nil || !d.Allowed || d.Remaining != int64(2-i) {
+			t.Fatalf("request %d: %+v, err %v", i+1, d, err)
+		}
+	}
+	d, err := l.Allow(ctx, "acme", lim, 1)
+	if err != nil || d.Allowed || d.RetryAfter <= 0 || d.RetryAfter > time.Second {
+		t.Fatalf("4th request should be limited: %+v, err %v", d, err)
+	}
+	if d, _ := l.Allow(ctx, "other-team", lim, 1); !d.Allowed {
+		t.Fatal("teams must not share a bucket")
+	}
+}
+
+func TestFallsBackWhenRedisDown(t *testing.T) {
+	mr := miniredis.RunT(t)
+	l := New(redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}))
+	mr.Close()
+
+	lim := Limit{Capacity: 1, PerSec: 1}
+	d, err := l.Allow(context.Background(), "acme", lim, 1)
+	if err == nil || !d.Allowed {
+		t.Fatalf("want local allow + error, got %+v, %v", d, err)
+	}
+	if d, _ := l.Allow(context.Background(), "acme", lim, 1); d.Allowed {
+		t.Fatal("local fallback should still limit")
+	}
+}</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const files = [
+  ['internal/services/ratelimit/token_bucket.lua','new','Bucket logic that runs atomically inside Redis'],
+  ['internal/services/ratelimit/limiter.go','new','Limit, Limits, Decision, Limiter.Allow, in-memory fallback'],
+  ['internal/services/ratelimit/limiter_test.go','new','Tests against miniredis, including Redis being down'],
+  ['internal/server/middleware.go','changed','auth() sets the team; new rateLimit() middleware'],
+  ['internal/server/server.go','changed','New() takes the limiter; adds rateLimit after auth'],
+  ['cmd/api/main.go','changed','Creates the Redis client (REDIS_ADDR) and limits'],
+  ['go.mod','changed','go-redis v9, x/time, miniredis (tests)'],
+];
+$('files-b').innerHTML = files.map(f => `<tr><td><code>${esc(f[0])}</code></td><td><span class="tag">${esc(f[1])}</span></td><td>${esc(f[2])}</td></tr>`).join('');
+
+const steps = [
+  ['s1','1. Add the dependencies',"Use go-redis v9 for the Lua script, x/time/rate for the per-process fallback, and miniredis so the tests don't need a real Redis.",'c-deps','terminal'],
+  ['s2','2. The Lua script',"Your snippet used this file but didn't include it. It refills the bucket based on elapsed time, takes <code>cost</code> tokens if there are enough, and returns <code>{allowed, remaining, retry_ms}</code>, which is the order <code>Int64Slice()</code> expects. It reads the time from Redis, not from each replica's clock, and sets an expiry so idle teams don't leave keys behind.",'c-lua','internal/services/ratelimit/token_bucket.lua'],
+  ['s3','3. The limiter',"This is your <code>Allow</code>, plus the types and the <code>l.local</code> fallback that the snippet referred to but didn't define. <code>redis.Script.Run</code> tries EVALSHA first and sends the full script only if Redis returns NOSCRIPT, so Redis usually just gets the script's hash. <code>Limit</code> is added to <code>Decision</code> so the middleware can send <code>X-RateLimit-Limit</code>.",'c-lim','internal/services/ratelimit/limiter.go'],
+  ['s4','4. Put the team on the context in auth()',"Right now <code>auth()</code> checks the <code>gk_</code> prefix and doesn't record anything about the caller. The limiter needs a team, and your spec already gives the key format <code>gk_&lt;team&gt;_&lt;scope&gt;_&lt;secret&gt;</code>. Replace the existing function with this one.",'c-auth','internal/server/middleware.go (replace auth)'],
+  ['s5','5. The middleware, rewritten for gin',"The snippet was written for net/http (<code>w</code>, <code>r</code>, <code>next.ServeHTTP</code>). Here it's a <code>gin.HandlerFunc</code>, and it uses your <code>abortError</code> so a 429 has the same Error JSON shape and <code>trace_id</code> as other errors.",'c-mw','internal/server/middleware.go (append)'],
+  ['s6','6. Wire it into server.go and main.go',"<code>server.New</code> takes the limiter and limits as arguments, so tests can pass in their own. <code>main.go</code> creates the Redis client with short timeouts, so the fallback takes over quickly instead of stalling requests.",'c-srv','internal/server/server.go',['c-main','cmd/api/main.go']],
+  ['s7','7. Test it',"Run <code>go test ./internal/services/ratelimit/</code>. Then try it by hand: <code>REDIS_ADDR=localhost:6379 make run</code> and send more requests than the capacity. With the default of 60 that's a lot, so set <code>Capacity: 3</code> while you test. You should get a 429 with <code>Retry-After: 1</code>.",'c-test','internal/services/ratelimit/limiter_test.go'],
+];
+const block = (id, path) => `<div class="cb"><div class="path"><span>${esc(path)}</span><button data-copy="${id}">Copy</button></div><pre><code>${esc($(id).textContent)}</code></pre></div>`;
+$('steps').innerHTML = steps.map(s => `<div class="step" id="${s[0]}"><h3>${esc(s[1])}</h3><p>${s[2]}</p>${block(s[3], s[4])}${s[5] ? block(s[5][0], s[5][1]) : ''}</div>`).join('');
+
+const fixes = [
+  ['token_bucket.lua not included','Full script, step 2','Allow can\'t work without it, and the order of the returned values has to match what Int64Slice expects'],
+  ['l.local never defined','localLimiter using x/time/rate','The fail-open path needs a real per-process bucket'],
+  ['Key rl:team:req','rl:{team}:req','A Redis Cluster hash tag keeps a team\'s future keys (such as :tok) on one slot'],
+  ['net/http middleware','gin.HandlerFunc using abortError','The codebase uses gin, so 429s get the same error shape as other errors'],
+  ['d, _ := limiter.Allow(...)','Logs the error, still uses d','The fallback works quietly, but someone should know Redis is down'],
+  ['Only X-RateLimit-Remaining','Also X-RateLimit-Limit','Clients need both numbers to pace themselves'],
+  ['team from nowhere','auth() sets it from the key','Nothing in the current middleware chain knew the caller\'s team'],
+  ['Client clock (implicit)','redis.call(\'TIME\') in Lua','Replicas with drifting clocks would otherwise refill the bucket inconsistently'],
+];
+$('fix-b').innerHTML = fixes.map(f => `<tr><td><code>${esc(f[0])}</code></td><td>${esc(f[1])}</td><td>${esc(f[2])}</td></tr>`).join('');
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1400); }, () => { b.textContent = 'Select and copy'; });
+});
+
+/* Simulator: same arithmetic as token_bucket.lua */
+let cap = 5, rate = 1, tokens = 5, ts = performance.now(), log = [];
+const svg = $('bucket');
+const refill = now => { tokens = Math.min(cap, tokens + Math.max(0, now - ts) * rate / 1000); ts = now; };
+const send = () => {
+  const now = performance.now(); refill(now);
+  let row;
+  if (tokens >= 1) { tokens -= 1; row = {ok: true, txt: `<b>200 OK</b>  X-RateLimit-Remaining: ${Math.floor(tokens)}`}; }
+  else { const ms = Math.ceil((1 - tokens) * 1000 / rate); row = {ok: false, txt: `<b>429 Too Many Requests</b>  Retry-After: ${Math.ceil(ms / 1000)}  (${ms} ms)`}; }
+  log.unshift(row); log = log.slice(0, 7);
+  $('log').innerHTML = log.map(r => `<div class="row${r.ok ? '' : ' no'}">${r.txt}</div>`).join('');
+};
+const draw = () => {
+  const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const bw = Math.min(W - 20, 260), bh = H - 40, x0 = (W - bw) / 2, y0 = 20;
+  const cols = 4, rows = Math.ceil(cap / cols), r = Math.min((bw - 30) / cols / 2 - 4, (bh - 20) / Math.max(rows, 1) / 2 - 4, 22);
+  const whole = Math.floor(tokens), frac = tokens - whole;
+  let dots = '';
+  for (let i = 0; i < cap; i++) {
+    const c = i % cols, rw = Math.floor(i / cols);
+    const cx = x0 + 15 + (bw - 30) / cols * (c + .5), cy = y0 + bh - 12 - (r * 2 + 8) * (rw + .5);
+    const fill = i < whole ? 1 : i === whole ? frac : 0;
+    dots += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--line)" stroke-width="2"/>`;
+    if (fill > 0) dots += `<circle cx="${cx}" cy="${cy}" r="${r * (i < whole ? 1 : .35 + .65 * fill)}" fill="var(--green)" opacity="${i < whole ? 1 : .45}"/>`;
+  }
+  svg.innerHTML = `<path d="M${x0} ${y0} L${x0 + 10} ${y0 + bh} Q${x0 + 10} ${y0 + bh + 10} ${x0 + 20} ${y0 + bh + 10} L${x0 + bw - 20} ${y0 + bh + 10} Q${x0 + bw - 10} ${y0 + bh + 10} ${x0 + bw - 10} ${y0 + bh} L${x0 + bw} ${y0}" fill="var(--mist)" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"/>${dots}<text x="${W / 2}" y="${y0 - 6}" text-anchor="middle" font-size="13" fill="var(--soft)">+${rate} token/s</text>`;
+};
+const tick = () => { refill(performance.now()); $('rem').textContent = Math.floor(tokens); draw(); requestAnimationFrame(tick); };
+const ro = new ResizeObserver(draw); ro.observe(svg);
+$('one').addEventListener('click', send);
+$('five').addEventListener('click', () => { for (let i = 0; i < 5; i++) send(); });
+$('cap').addEventListener('input', e => { cap = +e.target.value; tokens = Math.min(tokens, cap); $('capv').textContent = cap; });
+$('rate').addEventListener('input', e => { rate = +e.target.value; $('ratev').textContent = rate; });
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
