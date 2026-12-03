@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"google.golang.org/adk/v2/model/gemini"
+	"google.golang.org/genai"
+
+	"peave.ai.llm.gateway/internal/handlers"
+	"peave.ai.llm.gateway/internal/server"
+	"peave.ai.llm.gateway/internal/services/guardrail"
+	"peave.ai.llm.gateway/internal/services/limiter"
+	"peave.ai.llm.gateway/internal/services/prompt_judge"
+)
+
+func main() {
+	addr := os.Getenv("ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+
+	guards := guardrail.NewGuards()
+	rdb := redis.NewClient(&redis.Options{
+		Addr:         envOr("REDIS_ADDR", "localhost:6379"),
+		DialTimeout:  200 * time.Millisecond,
+		ReadTimeout:  100 * time.Millisecond,
+		WriteTimeout: 100 * time.Millisecond,
+		MaxRetries:   1,
+	})
+	defer func(rdb *redis.Client) {
+		err := rdb.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
+	}(rdb)
+
+	limits := &limiter.Limits{
+		Default: limiter.Limit{
+			Capacity: 60,
+			PerSec:   1,
+		},
+		PerTeam: nil,
+	}
+	judge := newJudge(context.Background())
+
+	r, err := server.New(handlers.New(guards, judge), limiter.New(rdb), limits)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Printf("listening on %s", addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-ctx.Done()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func newJudge(ctx context.Context) *prompt_judge.Judge {
+	apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
+	if apiKey == "" {
+		log.Printf("prompt judge disabled: GEMINI_API_KEY not set")
+		return nil
+	}
+	llm, err := gemini.NewModel(ctx, envOr("JUDGE_MODEL", "gemini-2.5-flash"), &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+	})
+	if err != nil {
+		log.Fatalf("prompt judge: gemini model: %v", err)
+	}
+	judge, err := prompt_judge.New(llm)
+	if err != nil {
+		log.Fatalf("prompt judge: %v", err)
+	}
+	return judge
+}
