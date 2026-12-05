@@ -17,6 +17,7 @@ import (
 	"peave.ai.llm.gateway/internal/handlers"
 	"peave.ai.llm.gateway/internal/server"
 	"peave.ai.llm.gateway/internal/services/guardrail"
+	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/limiter"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
 )
@@ -51,7 +52,7 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	r, err := server.New(handlers.New(guards, judge), limiter.New(rdb), limits)
+	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0)), limiter.New(rdb), limits)
 	if err != nil {
 		log.Fatal(err)
 	}
