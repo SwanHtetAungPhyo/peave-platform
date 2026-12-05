@@ -3,6 +3,7 @@ module peave.ai.llm.gateway
 go 1.26.11
 
 require (
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/oapi-codegen/gin-middleware v1.2.1
@@ -11,7 +12,7 @@ require (
 	github.com/rs/zerolog v1.35.1
 	golang.org/x/time v0.16.0
 	google.golang.org/adk/v2 v2.9.0
-	google.golang.org/genai v1.77.0
+	google.golang.org/genai v1.80.0
 )
 
 require (
@@ -58,6 +59,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.1 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.8.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
