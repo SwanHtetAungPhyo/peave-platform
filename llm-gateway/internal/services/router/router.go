@@ -50,16 +50,18 @@ type (
 	Source string
 
 	Input struct {
-		Prompt  string
-		History []string
-		Costly  bool
+		Prompt  string   // last user message
+		History []string // earlier user messages, oldest first
+		System  string   // system prompt; read by the classifier, not the rules
+		Costly  bool     // a wrong answer is expensive: go one tier up
 	}
 	Decision struct {
-		Tier    Tier
-		Source  Source
-		RuleID  string // empty when Source is FromDefault
-		Raised  bool   // moved up because Input.Costly was set
-		Version string // rules version that made the decision
+		Tier       Tier
+		Source     Source
+		RuleID     string  // set when Source is FromRule or FromHistory
+		Raised     bool    // moved up because of Input.Costly or low confidence
+		Confidence float64 // set when Source is FromAgent
+		Version    string  // rules version that made the decision
 	}
 	config struct {
 		Version      string       `json:"version"`
@@ -92,6 +94,7 @@ const (
 	FromRule    Source = "rule"
 	FromHistory Source = "history"
 	FromDefault Source = "default"
+	FromAgent   Source = "agent"
 )
 
 var quoted = regexp.MustCompile(`"[^"\n]*"|“[^”\n]*”`)

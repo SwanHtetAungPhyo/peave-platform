@@ -13,6 +13,7 @@ import (
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
+	"peave.ai.llm.gateway/internal/services/router"
 )
 
 const (
@@ -23,19 +24,22 @@ const (
 var _ api.StrictServerInterface = (*Handler)(nil)
 
 type Handler struct {
-	Guard *guardrail.Guards
-	Judge *prompt_judge.Judge
-	Idem  *idempotency.Store
-	Cache ResponseCache
+	Guard  *guardrail.Guards
+	Judge  *prompt_judge.Judge
+	Idem   *idempotency.Store
+	Cache  ResponseCache
+	Router *router.Router
 }
 
-// New builds the handler. A nil cache disables semantic caching.
-func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache) *Handler {
+// New builds the handler. A nil cache disables semantic caching, and a nil
+// router disables the "auto" model.
+func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache, rt *router.Router) *Handler {
 	return &Handler{
-		Guard: g,
-		Judge: j,
-		Idem:  idem,
-		Cache: cache,
+		Guard:  g,
+		Judge:  j,
+		Idem:   idem,
+		Cache:  cache,
+		Router: rt,
 	}
 }
 
@@ -126,7 +130,7 @@ func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCo
 		}
 	}
 
-	body, err := h.cachedCompletion(ctx, req.Body, traceID)
+	body, err := h.cachedCompletion(ctx, h.resolveModel(ctx, req.Body, traceID), traceID)
 	if err != nil {
 		return nil, err
 	}

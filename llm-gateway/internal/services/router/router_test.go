@@ -61,9 +61,9 @@ func TestTierPrintsName(t *testing.T) {
 func TestCostly(t *testing.T) {
 	e := engine(t)
 	for prompt, want := range map[string]Decision{
-		"Translate this": {Medium, FromRule, "text-transform", true, "v1"},
-		"Can you help?":  {Large, FromDefault, "", true, "v1"},
-		"Debug this":     {Large, FromRule, "debugging", false, "v1"},
+		"Translate this": {Tier: Medium, Source: FromRule, RuleID: "text-transform", Raised: true, Version: "v1"},
+		"Can you help?":  {Tier: Large, Source: FromDefault, RuleID: "", Raised: true, Version: "v1"},
+		"Debug this":     {Tier: Large, Source: FromRule, RuleID: "debugging", Raised: false, Version: "v1"},
 	} {
 		if got := e.Decide(Input{Prompt: prompt, Costly: true}); got != want {
 			t.Errorf("%q: got %+v, want %+v", prompt, got, want)

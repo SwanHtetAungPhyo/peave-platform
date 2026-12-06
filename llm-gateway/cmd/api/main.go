@@ -16,10 +16,12 @@ import (
 
 	"peave.ai.llm.gateway/internal/handlers"
 	"peave.ai.llm.gateway/internal/server"
+	"peave.ai.llm.gateway/internal/services/complexity_agent"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/limiter"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
+	"peave.ai.llm.gateway/internal/services/router"
 	semantic_cache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
 
@@ -53,7 +55,7 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb)), limiter.New(rdb), limits)
+	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background())), limiter.New(rdb), limits)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -138,4 +140,44 @@ func newSemanticCache(ctx context.Context, rdb *redis.Client) handlers.ResponseC
 		return nil
 	}
 	return cache
+}
+
+// newRouter returns nil, which disables the "auto" model, unless a model is
+// configured for every tier. Without an API key it routes with rules only.
+func newRouter(ctx context.Context) *router.Router {
+	models := router.Models{
+		Small:  os.Getenv("ROUTER_MODEL_SMALL"),
+		Medium: os.Getenv("ROUTER_MODEL_MEDIUM"),
+		Large:  os.Getenv("ROUTER_MODEL_LARGE"),
+	}
+	if models == (router.Models{}) {
+		log.Printf("model router disabled: ROUTER_MODEL_SMALL, ROUTER_MODEL_MEDIUM and ROUTER_MODEL_LARGE not set")
+		return nil
+	}
+	engine, err := router.Default()
+	if err != nil {
+		log.Fatalf("model router: %v", err)
+	}
+
+	var classifier router.Classifier
+	if apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY")); apiKey == "" {
+		log.Printf("complexity agent disabled, routing with rules only: GEMINI_API_KEY not set")
+	} else {
+		llm, err := gemini.NewModel(ctx, envOr("COMPLEXITY_MODEL", "gemini-3.5-flash-lite"), &genai.ClientConfig{
+			APIKey:  apiKey,
+			Backend: genai.BackendGeminiAPI,
+		})
+		if err != nil {
+			log.Fatalf("complexity agent: gemini model: %v", err)
+		}
+		if classifier, err = complexity_agent.New(llm); err != nil {
+			log.Fatalf("complexity agent: %v", err)
+		}
+	}
+
+	rt, err := router.NewRouter(engine, classifier, models)
+	if err != nil {
+		log.Fatalf("model router: %v", err)
+	}
+	return rt
 }
