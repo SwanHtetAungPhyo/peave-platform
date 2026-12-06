@@ -21,6 +21,7 @@ import (
 	"peave.ai.llm.gateway/internal/services/complexity_agent"
 	"peave.ai.llm.gateway/internal/services/connector"
 	geminiconnector "peave.ai.llm.gateway/internal/services/gemini"
+	"peave.ai.llm.gateway/internal/services/glm"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/limiter"
@@ -101,21 +102,32 @@ func envOr(k, def string) string {
 	return def
 }
 
-// newConnector returns nil without an API key, and chat requests then fail with 502.
+// newConnector serves the models of every provider that has an API key. It
+// returns nil when none has, and chat requests then fail with 502.
 func newConnector(ctx context.Context) connector.Connector {
-	apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
-	if apiKey == "" {
-		log.Printf("chat model disabled: GEMINI_API_KEY not set")
+	providers := connector.ByPrefix{}
+	if apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY")); apiKey == "" {
+		log.Printf("gemini models disabled: GEMINI_API_KEY not set")
+	} else {
+		client, err := genai.NewClient(ctx, &genai.ClientConfig{
+			APIKey:  apiKey,
+			Backend: genai.BackendGeminiAPI,
+		})
+		if err != nil {
+			log.Fatalf("gemini models: client: %v", err)
+		}
+		gm := geminiconnector.New(client)
+		providers["gemini-"], providers["gemma-"] = gm, gm
+	}
+	if apiKey := os.Getenv("GLM_API_KEY"); apiKey == "" {
+		log.Printf("glm models disabled: GLM_API_KEY not set")
+	} else {
+		providers["glm-"] = glm.New(&http.Client{}, envOr("GLM_BASE_URL", glm.DefaultBaseURL), apiKey)
+	}
+	if len(providers) == 0 {
 		return nil
 	}
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:  apiKey,
-		Backend: genai.BackendGeminiAPI,
-	})
-	if err != nil {
-		log.Fatalf("chat model: gemini client: %v", err)
-	}
-	return geminiconnector.New(client)
+	return providers
 }
 
 func newJudge(ctx context.Context) *prompt_judge.Judge {
