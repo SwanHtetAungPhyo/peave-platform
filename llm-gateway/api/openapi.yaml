@@ -5,7 +5,10 @@ info:
   description: |
     OpenAI-compatible chat completions gateway. Callers authenticate with a
     gateway key (`gk_…`) and request a model alias (e.g. `smart`) that the
-    gateway resolves to a concrete upstream model.
+    gateway resolves to a concrete upstream model. Use `auto` to let the gateway
+    pick a model by task complexity.
+
+    Operations marked `x-status: planned` are designed but not implemented yet.
 
 servers:
   - url: http://localhost:8080
@@ -15,6 +18,13 @@ security:
 
 tags:
   - name: chat
+  - name: models
+  - name: usage
+  - name: feedback
+  - name: admin
+    description: Requires a gateway key with the `admin` scope.
+  - name: operations
+    description: For probes and monitoring. Expose on the internal network only.
 
 paths:
   /v1/chat/completions:
@@ -49,6 +59,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatCompletionResponse"
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Planned. Sent when `stream` is true. Each event is
+                  `data: <ChatCompletionChunk as JSON>`, and the stream ends with
+                  `data: [DONE]`.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -65,6 +82,304 @@ paths:
           $ref: "#/components/responses/UpstreamError"
         default:
           $ref: "#/components/responses/InternalError"
+
+  /v1/models:
+    get:
+      tags: [models]
+      operationId: listModels
+      summary: List the models and aliases this key can use
+      x-status: planned
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      responses:
+        "200":
+          description: Models available to the caller.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /v1/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Get token usage and cost
+      x-status: planned
+      description: |
+        Covers the caller's own team. Only `admin` keys may pass another `team_id`.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamIdFilter"
+        - name: from
+          in: query
+          required: true
+          description: First day to include (UTC).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last day to include (UTC). Must not be before `from`.
+          schema:
+            type: string
+            format: date
+        - name: group_by
+          in: query
+          description: Split totals by these fields, e.g. `group_by=day,model`. Omit for one total.
+          style: form
+          explode: false
+          schema:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum: [day, model]
+      responses:
+        "200":
+          description: Usage for the period.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /v1/feedback:
+    post:
+      tags: [feedback]
+      operationId: createFeedback
+      summary: Rate a completion
+      x-status: planned
+      description: |
+        Used to improve routing. Sending feedback again for the same completion
+        replaces the earlier rating.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackRequest"
+      responses:
+        "204":
+          description: Feedback stored.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/keys:
+    post:
+      tags: [admin]
+      operationId: createKey
+      summary: Create a gateway key
+      x-status: planned
+      description: |
+        The full key is returned once and cannot be retrieved later.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKeyRequest"
+      responses:
+        "201":
+          description: Key created.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [admin]
+      operationId: listKeys
+      summary: List gateway keys
+      x-status: planned
+      description: |
+        Never returns key secrets.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamIdFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of keys, newest first.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/keys/{key_id}:
+    delete:
+      tags: [admin]
+      operationId: revokeKey
+      summary: Revoke a gateway key
+      x-status: planned
+      description: |
+        Revoking an already revoked key also returns 204.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/KeyId"
+      responses:
+        "204":
+          description: Key revoked.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/teams/{team_id}:
+    put:
+      tags: [admin]
+      operationId: putTeam
+      summary: Create or replace a team's settings
+      x-status: planned
+      description: |
+        Replaces all settings. An omitted optional field returns to its default.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamSettings"
+      responses:
+        "200":
+          description: Team updated.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "201":
+          description: Team created.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: getReadiness
+      summary: Check whether the gateway can take traffic
+      x-status: planned
+      security: []
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Not ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: getMetrics
+      summary: Prometheus metrics
+      x-status: planned
+      security: []
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema:
+                type: string
 
 components:
   securitySchemes:
@@ -99,6 +414,44 @@ components:
         maxLength: 255
         pattern: "^[\\x21-\\x7E]+$"
       example: 7f3c9a2e-1b4d-4c8e-9f2a-6d5e0b1a2c3d
+    TeamId:
+      name: team_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/TeamId"
+    TeamIdFilter:
+      name: team_id
+      in: query
+      description: Only include this team.
+      schema:
+        $ref: "#/components/schemas/TeamId"
+    KeyId:
+      name: key_id
+      in: path
+      required: true
+      description: The key's public ID, not its secret.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+      example: key_01J9ZK
+    Limit:
+      name: limit
+      in: query
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` from the previous page.
+      schema:
+        type: string
+        minLength: 1
 
   headers:
     TraceId:
@@ -119,16 +472,16 @@ components:
         model:
           type: string
           minLength: 1
-          description: Model alias resolved by the gateway (e.g. `smart`).
+          description: Model alias resolved by the gateway (e.g. `smart`), or `auto` to choose by task complexity.
           example: smart
         effort:
           type: string
           minLength: 1
-          description: effort to use the effort
+          description: Reasoning effort to request from the model.
           example: max
         stream:
           type: boolean
-          description: enable streaming
+          description: Send the answer as server-sent events. Accepted today but not implemented yet.
         messages:
           type: array
           minItems: 1
@@ -140,6 +493,84 @@ components:
           minimum: 0
           maximum: 2
           example: 0.2
+        max_tokens:
+          type: integer
+          minimum: 1
+          description: Planned. Maximum number of tokens to generate.
+        response_format:
+          $ref: "#/components/schemas/ResponseFormat"
+        tools:
+          type: array
+          minItems: 1
+          description: Planned. Functions the model may call.
+          items:
+            $ref: "#/components/schemas/Tool"
+        tool_choice:
+          type: string
+          enum: [auto, none, required]
+          description: Planned. Whether the model may, must not or must call a tool.
+
+    ResponseFormat:
+      type: object
+      description: Planned. Output format the answer must follow.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, json_object, json_schema]
+        json_schema:
+          type: object
+          description: Required when `type` is `json_schema`.
+          required: [name, schema]
+          properties:
+            name:
+              type: string
+              minLength: 1
+            schema:
+              type: object
+              additionalProperties: true
+            strict:
+              type: boolean
+
+    Tool:
+      type: object
+      required: [type, function]
+      properties:
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{1,64}$"
+            description:
+              type: string
+            parameters:
+              type: object
+              description: JSON Schema for the arguments.
+              additionalProperties: true
+
+    ToolCall:
+      type: object
+      required: [id, type, function]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required: [name, arguments]
+          properties:
+            name:
+              type: string
+            arguments:
+              type: string
+              description: Arguments as JSON text. Validate before use.
 
     ChatMessage:
       type: object
@@ -149,10 +580,21 @@ components:
           $ref: "#/components/schemas/Role"
         content:
           type: string
+          nullable: true
+          description: Null only on an assistant message that has `tool_calls`.
+        tool_calls:
+          type: array
+          description: Planned. Tool calls made by the assistant.
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        tool_call_id:
+          type: string
+          description: Planned. Required when `role` is `tool`; the call this message answers.
 
     Role:
       type: string
-      enum: [system, user, assistant]
+      description: "`tool` is planned."
+      enum: [system, user, assistant, tool]
 
     ChatCompletionResponse:
       type: object
@@ -188,7 +630,70 @@ components:
           $ref: "#/components/schemas/ChatMessage"
         finish_reason:
           type: string
-          enum: [stop, length, content_filter]
+          enum: [stop, length, content_filter, tool_calls]
+
+    ChatCompletionChunk:
+      type: object
+      description: Planned. One event of a streamed completion.
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum: [chat.completion.chunk]
+        created:
+          type: integer
+          format: int64
+          description: Unix timestamp (seconds).
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            type: object
+            required: [index, delta, finish_reason]
+            properties:
+              index:
+                type: integer
+              delta:
+                type: object
+                properties:
+                  role:
+                    $ref: "#/components/schemas/Role"
+                  content:
+                    type: string
+                    nullable: true
+                  tool_calls:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolCallDelta"
+              finish_reason:
+                type: string
+                nullable: true
+                enum: [stop, length, content_filter, tool_calls, null]
+        usage:
+          $ref: "#/components/schemas/Usage"
+
+    ToolCallDelta:
+      type: object
+      description: Part of a tool call. Join `arguments` across chunks with the same `index`.
+      required: [index]
+      properties:
+        index:
+          type: integer
+        id:
+          type: string
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          properties:
+            name:
+              type: string
+            arguments:
+              type: string
 
     Usage:
       type: object
@@ -200,6 +705,242 @@ components:
           type: integer
         total_tokens:
           type: integer
+
+    ModelList:
+      type: object
+      required: [object, data]
+      properties:
+        object:
+          type: string
+          enum: [list]
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Model"
+
+    Model:
+      type: object
+      required: [id, object, created, owned_by]
+      properties:
+        id:
+          type: string
+          description: Name to send as `model`.
+          example: auto
+        object:
+          type: string
+          enum: [model]
+        created:
+          type: integer
+          format: int64
+          description: Unix timestamp (seconds).
+        owned_by:
+          type: string
+          description: Provider name, or `gateway` for an alias.
+          example: gateway
+
+    UsageReport:
+      type: object
+      required: [team_id, from, to, data]
+      properties:
+        team_id:
+          $ref: "#/components/schemas/TeamId"
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageRow"
+
+    UsageRow:
+      type: object
+      required: [requests, cached_requests, prompt_tokens, completion_tokens, cost_microusd]
+      properties:
+        day:
+          type: string
+          format: date
+          description: Present when grouped by day.
+        model:
+          type: string
+          description: Concrete model. Present when grouped by model.
+        requests:
+          type: integer
+          format: int64
+        cached_requests:
+          type: integer
+          format: int64
+          description: Requests answered from the semantic cache.
+        prompt_tokens:
+          type: integer
+          format: int64
+        completion_tokens:
+          type: integer
+          format: int64
+        cost_microusd:
+          type: integer
+          format: int64
+          description: Cost in millionths of a US dollar.
+
+    FeedbackRequest:
+      type: object
+      required: [completion_id, rating]
+      additionalProperties: false
+      properties:
+        completion_id:
+          type: string
+          minLength: 1
+          description: The `id` of a completion made by the caller's team.
+        rating:
+          type: string
+          enum: [good, bad]
+        comment:
+          type: string
+          maxLength: 2000
+
+    TeamId:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+      example: acme
+
+    KeyScope:
+      type: string
+      description: "`inference` calls the `/v1` endpoints. `admin` also manages keys and teams."
+      enum: [inference, admin]
+
+    CreateKeyRequest:
+      type: object
+      required: [team_id, name, scope]
+      additionalProperties: false
+      properties:
+        team_id:
+          $ref: "#/components/schemas/TeamId"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: billing-service
+        scope:
+          $ref: "#/components/schemas/KeyScope"
+        expires_at:
+          type: string
+          format: date-time
+          description: Omit for a key that does not expire.
+
+    GatewayKey:
+      type: object
+      required: [id, team_id, name, scope, created_at]
+      properties:
+        id:
+          type: string
+          example: key_01J9ZK
+        team_id:
+          $ref: "#/components/schemas/TeamId"
+        name:
+          type: string
+        scope:
+          $ref: "#/components/schemas/KeyScope"
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+
+    CreatedKey:
+      type: object
+      required: [key, secret]
+      properties:
+        key:
+          $ref: "#/components/schemas/GatewayKey"
+        secret:
+          type: string
+          description: The full `gk_…` key. Shown only in this response.
+
+    KeyList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayKey"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+
+    TeamSettings:
+      type: object
+      required: [name, requests_per_minute, tokens_per_minute]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        requests_per_minute:
+          type: integer
+          minimum: 1
+        tokens_per_minute:
+          type: integer
+          format: int64
+          minimum: 1
+        monthly_budget_microusd:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Monthly spending limit in millionths of a US dollar. Omit for no limit.
+        allowed_models:
+          type: array
+          uniqueItems: true
+          description: Models and aliases the team may use. Omit to allow all.
+          items:
+            type: string
+            minLength: 1
+        costly_errors:
+          type: boolean
+          default: false
+          description: Wrong answers are expensive for this team, so `auto` goes one tier up.
+
+    Team:
+      type: object
+      required: [id, settings, created_at, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/TeamId"
+        settings:
+          $ref: "#/components/schemas/TeamSettings"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          description: Result for each dependency.
+          additionalProperties:
+            type: string
+            enum: [ok, failed]
+          example:
+            redis: ok
+            postgres: ok
 
     Error:
       type: object
@@ -233,7 +974,13 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Forbidden:
-      description: Key is valid but not allowed to use this model alias.
+      description: Key is valid but not allowed to use this model alias or operation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The resource does not exist or the caller cannot see it.
       content:
         application/json:
           schema:
