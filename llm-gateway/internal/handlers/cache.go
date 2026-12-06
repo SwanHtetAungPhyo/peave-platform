@@ -8,7 +8,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"peave.ai.llm.gateway/internal/api"
-	semantic_cache "peave.ai.llm.gateway/internal/services/semantic-cache"
+	semanticcache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
 
 const (
@@ -22,11 +22,11 @@ const (
 )
 
 type ResponseCache interface {
-	Get(ctx context.Context, scope semantic_cache.Scope, prompt string) (*semantic_cache.Hit, []float32, error)
-	Put(ctx context.Context, input *semantic_cache.CachePutInput) error
+	Get(ctx context.Context, scope semanticcache.Scope, prompt string) (*semanticcache.Hit, []float32, error)
+	Put(ctx context.Context, input *semanticcache.CachePutInput) error
 }
 
-var _ ResponseCache = (*semantic_cache.Cache)(nil)
+var _ ResponseCache = (*semanticcache.Cache)(nil)
 
 // cachedCompletion answers from the semantic cache when it can and calls the
 // model otherwise. Cache failures count as a miss and never fail the request.
@@ -67,7 +67,7 @@ func (h *Handler) cachedCompletion(ctx context.Context, req *api.ChatCompletionR
 	}
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cacheStoreTimeout)
 	defer cancel()
-	if err := h.Cache.Put(storeCtx, &semantic_cache.CachePutInput{
+	if err := h.Cache.Put(storeCtx, &semanticcache.CachePutInput{
 		Scope:     scope,
 		Prompt:    prompt,
 		Response:  string(raw),
@@ -81,24 +81,23 @@ func (h *Handler) cachedCompletion(ctx context.Context, req *api.ChatCompletionR
 // cacheScope splits a request into the final user message, which is matched by
 // meaning, and everything else that shapes the answer, which must match exactly.
 // It reports false for requests that must not be cached.
-func cacheScope(team string, req *api.ChatCompletionRequest) (semantic_cache.Scope, string, bool) {
+func cacheScope(team string, req *api.ChatCompletionRequest) (semanticcache.Scope, string, bool) {
 	n := len(req.Messages)
-	// Callers without a team would otherwise all share one cache.
 	if team == "" || n == 0 || (req.Stream != nil && *req.Stream) {
-		return semantic_cache.Scope{}, "", false
+		return semanticcache.Scope{}, "", false
 	}
 	last := req.Messages[n-1]
 	if last.Role != api.User || last.Content == "" || len(last.Content) > maxCachePromptBytes {
-		return semantic_cache.Scope{}, "", false
+		return semanticcache.Scope{}, "", false
 	}
 	exact := *req
 	exact.Messages = req.Messages[:n-1]
 	exact.Stream = nil
 	raw, err := json.Marshal(exact)
 	if err != nil {
-		return semantic_cache.Scope{}, "", false
+		return semanticcache.Scope{}, "", false
 	}
-	return semantic_cache.Scope{TeamID: team, Model: req.Model, Context: string(raw)}, last.Content, true
+	return semanticcache.Scope{TeamID: team, Model: req.Model, Context: string(raw)}, last.Content, true
 }
 
 // cacheable rejects truncated and filtered answers.
