@@ -53,10 +53,14 @@ and tool calls.
 ## Run it locally
 
 ```sh
-GEMINI_API_KEY=... go run ./cmd/api
+cp .env.example .env   # then add your GEMINI_API_KEY
+go run ./cmd/api
 ```
 
-Send a Gemini model name, such as `gemini-2.5-flash`, as `model`. Without a key
+The server loads `.env` from the directory you run it in. Variables already set
+in your shell take priority.
+
+Send a Gemini model name, such as `gemini-3.5-flash-lite`, as `model`. Without a key
 the server starts, but chat requests return `502`.
 
 The server listens on `:8080`; set `ADDR` to change it. Don't use `make run` or

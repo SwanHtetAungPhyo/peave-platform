@@ -6,6 +6,7 @@ require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/gin-gonic/gin v1.12.0
+	github.com/joho/godotenv v1.5.1
 	github.com/oapi-codegen/gin-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.9.1
 	github.com/redis/go-redis/v9 v9.24.1

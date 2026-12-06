@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/genai"
@@ -28,6 +30,12 @@ import (
 )
 
 func main() {
+	// Variables that are already set win over .env, and the file is optional.
+	// The error is not logged because it can quote the file's contents.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Fatal("cannot load .env: check its syntax and permissions")
+	}
+
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = ":8080"
