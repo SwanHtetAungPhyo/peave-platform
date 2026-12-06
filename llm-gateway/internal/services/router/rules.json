@@ -1,0 +1,41 @@
+{
+  "version": "v1",
+  "default_tier": "medium",
+  "max_scan_bytes": 8192,
+  "history_turns": 3,
+  "rules": [
+    {
+      "id": "debugging",
+      "tier": "large",
+      "patterns": ["\\bdebug(ging)?\\b", "\\broot cause\\b", "\\b(deadlock|race condition|memory leak)s?\\b"]
+    },
+    {
+      "id": "system-design",
+      "tier": "large",
+      "patterns": ["\\barchitect(ure)?\\b", "\\bdesign (a|an|the|our|my)\\b", "\\btrade-?offs?\\b", "\\bmigrat(e|ion) (plan|strategy)\\b"],
+      "unless": ["\\bdesign (a|an|the|our|my) (logo|poster|flyer|card)\\b"]
+    },
+    {
+      "id": "formal-reasoning",
+      "tier": "large",
+      "patterns": ["\\bprove\\b", "\\bproof (of|that)\\b", "\\bderive\\b"]
+    },
+    {
+      "id": "writing-and-code",
+      "tier": "medium",
+      "patterns": ["\\b(summari[sz]e|write|draft|implement|refactor|explain|compare)\\b"]
+    },
+    {
+      "id": "text-transform",
+      "tier": "small",
+      "patterns": ["^(please |can you |could you )?(translate|extract|classify|reformat|convert)\\b"]
+    },
+    {
+      "id": "short-definition",
+      "tier": "small",
+      "max_bytes": 80,
+      "patterns": ["^(what is|what's|define|who is)\\b"],
+      "unless": ["\\b(wrong|best|better|why|how|should|difference|my|our|this)\\b"]
+    }
+  ]
+}
