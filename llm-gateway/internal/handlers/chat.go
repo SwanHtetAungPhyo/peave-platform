@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
 	"peave.ai.llm.gateway/internal/api"
+	"peave.ai.llm.gateway/internal/services/connector"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
@@ -29,17 +29,20 @@ type Handler struct {
 	Idem   *idempotency.Store
 	Cache  ResponseCache
 	Router *router.Router
+	Model  connector.Connector
 }
 
 // New builds the handler. A nil cache disables semantic caching, and a nil
-// router disables the "auto" model.
-func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache, rt *router.Router) *Handler {
+// router disables the "auto" model. Without a model connector, requests that
+// need a model fail with 502.
+func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache, rt *router.Router, model connector.Connector) *Handler {
 	return &Handler{
 		Guard:  g,
 		Judge:  j,
 		Idem:   idem,
 		Cache:  cache,
 		Router: rt,
+		Model:  model,
 	}
 }
 
@@ -132,30 +135,11 @@ func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCo
 
 	body, err := h.cachedCompletion(ctx, h.resolveModel(ctx, req.Body, traceID), traceID)
 	if err != nil {
-		return nil, err
+		return modelError(err, traceID)
 	}
 	return api.CreateChatCompletion200JSONResponse{
 		Headers: api.CreateChatCompletion200ResponseHeaders{XTraceId: &traceID},
 		Body:    body,
-	}, nil
-}
-
-// complete is a placeholder for the upstream model call.
-func (h *Handler) complete(_ context.Context, req *api.ChatCompletionRequest) (api.ChatCompletionResponse, error) {
-	last := req.Messages[len(req.Messages)-1]
-	return api.ChatCompletionResponse{
-		Id:      "chatcmpl_placeholder",
-		Object:  "chat.completion",
-		Created: time.Now().Unix(),
-		Model:   req.Model,
-		Choices: []api.ChatCompletionChoice{{
-			Index:        0,
-			FinishReason: "stop",
-			Message: api.ChatMessage{
-				Role:    "assistant",
-				Content: "placeholder: " + last.Content,
-			},
-		}},
 	}, nil
 }
 

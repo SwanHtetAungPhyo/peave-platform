@@ -25,6 +25,8 @@ func New(h api.StrictServerInterface, rl *limiter.Limiter, limit *limiter.Limits
 	spec.Servers = nil
 
 	r := gin.New()
+	// Cancel model calls when the client disconnects.
+	r.ContextWithFallback = true
 	r.Use(gin.Logger(), gin.Recovery())
 
 	// Unauthenticated, outside the OpenAPI spec: for load balancers / k8s probes.

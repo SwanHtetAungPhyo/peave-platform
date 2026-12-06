@@ -42,7 +42,7 @@ func TestAutoModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			cache := &fakeCache{entries: map[semanticcache.Scope]string{}}
-			h := New(guardrail.NewGuards(), nil, nil, cache, r)
+			h := New(guardrail.NewGuards(), nil, nil, cache, r, echo{})
 			req := request(tc.prompt)
 			req.Model = tc.model
 			ctx := context.WithValue(context.Background(), teamCtxKey, "acme")

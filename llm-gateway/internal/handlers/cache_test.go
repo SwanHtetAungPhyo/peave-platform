@@ -59,7 +59,7 @@ func request(contents ...string) api.ChatCompletionRequest {
 
 func TestSemanticCacheHitAndScope(t *testing.T) {
 	f := &fakeCache{entries: map[semantic_cache.Scope]string{}}
-	h := New(guardrail.NewGuards(), nil, nil, f, nil)
+	h := New(guardrail.NewGuards(), nil, nil, f, nil, echo{})
 
 	first := ask(t, h, "acme", request("What is Go?"))
 	if got := ask(t, h, "acme", request("Explain Go")); got != first {
@@ -100,7 +100,7 @@ func TestSemanticCacheBypass(t *testing.T) {
 		"long prompt": {"acme", request(strings.Repeat("a", maxCachePromptBytes+1))},
 	} {
 		f := &fakeCache{entries: map[semantic_cache.Scope]string{}}
-		ask(t, New(guardrail.NewGuards(), nil, nil, f, nil), tc.team, tc.req)
+		ask(t, New(guardrail.NewGuards(), nil, nil, f, nil, echo{}), tc.team, tc.req)
 		if f.gets != 0 || f.puts != 0 {
 			t.Errorf("%s: cache used: gets=%d puts=%d", name, f.gets, f.puts)
 		}
@@ -109,7 +109,7 @@ func TestSemanticCacheBypass(t *testing.T) {
 
 func TestSemanticCacheFailureIsMiss(t *testing.T) {
 	f := &fakeCache{entries: map[semantic_cache.Scope]string{}, err: errors.New("down")}
-	if got := ask(t, New(guardrail.NewGuards(), nil, nil, f, nil), "acme", request("hi")); got != "placeholder: hi" {
+	if got := ask(t, New(guardrail.NewGuards(), nil, nil, f, nil, echo{}), "acme", request("hi")); got != "echo: hi" {
 		t.Fatalf("got %q", got)
 	}
 	if f.puts != 0 {

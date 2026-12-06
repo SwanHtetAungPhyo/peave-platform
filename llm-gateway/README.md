@@ -8,7 +8,7 @@ An OpenAI-style gateway for chat completions. The full API contract is in
 
 | Method | Path | Purpose | Status |
 |---|---|---|---|
-| `POST` | `/v1/chat/completions` | Create a chat completion | Partial: returns a placeholder answer |
+| `POST` | `/v1/chat/completions` | Create a chat completion | Partial: Gemini models, no streaming |
 | `GET` | `/v1/models` | List the models and aliases a key can use | Planned |
 | `GET` | `/v1/usage` | Get token usage and cost by day or model | Planned |
 | `POST` | `/v1/feedback` | Rate a completion to improve routing | Planned |
@@ -31,6 +31,7 @@ and tool calls.
 
 **Built**
 
+- Gemini connector for chat answers
 - Regex guardrail and LLM judge for prompt injection
 - Request rate limit per team
 - Idempotency keys
@@ -39,7 +40,7 @@ and tool calls.
 
 **Planned, in build order**
 
-1. Provider adapters and streaming
+1. Streaming and more providers
 2. Real API keys, with the team taken from the key
 3. Token limits and monthly budgets
 4. Judge timeout
@@ -52,8 +53,11 @@ and tool calls.
 ## Run it locally
 
 ```sh
-go run ./cmd/api
+GEMINI_API_KEY=... go run ./cmd/api
 ```
+
+Send a Gemini model name, such as `gemini-2.5-flash`, as `model`. Without a key
+the server starts, but chat requests return `502`.
 
 The server listens on `:8080`; set `ADDR` to change it. Don't use `make run` or
 `make generate` until the planned endpoints have handlers: they regenerate the

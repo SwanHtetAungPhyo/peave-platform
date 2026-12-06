@@ -17,6 +17,8 @@ import (
 	"peave.ai.llm.gateway/internal/handlers"
 	"peave.ai.llm.gateway/internal/server"
 	"peave.ai.llm.gateway/internal/services/complexity_agent"
+	"peave.ai.llm.gateway/internal/services/connector"
+	geminiconnector "peave.ai.llm.gateway/internal/services/gemini"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/limiter"
@@ -55,7 +57,7 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background())), limiter.New(rdb), limits)
+	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background()), newConnector(context.Background())), limiter.New(rdb), limits)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -89,6 +91,23 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// newConnector returns nil without an API key, and chat requests then fail with 502.
+func newConnector(ctx context.Context) connector.Connector {
+	apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
+	if apiKey == "" {
+		log.Printf("chat model disabled: GEMINI_API_KEY not set")
+		return nil
+	}
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+	})
+	if err != nil {
+		log.Fatalf("chat model: gemini client: %v", err)
+	}
+	return geminiconnector.New(client)
 }
 
 func newJudge(ctx context.Context) *prompt_judge.Judge {
