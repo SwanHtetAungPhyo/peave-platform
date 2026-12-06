@@ -54,7 +54,6 @@ func New(m model.LLM) (*Judge, error) {
 		Name:        "prompt_classifier",
 		Description: "Classifies a user prompt as benign or a prompt-injection attempt.",
 		Model:       m,
-		Mode:        llmagent.ModeSingleTurn,
 		Instruction: instruction,
 		// Each call is judged on its own; never replay earlier prompts.
 		IncludeContents: llmagent.IncludeContentsNone,
