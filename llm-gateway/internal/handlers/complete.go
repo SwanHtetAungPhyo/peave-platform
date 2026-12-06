@@ -41,14 +41,19 @@ func (h *Handler) complete(ctx context.Context, req *api.ChatCompletionRequest) 
 			Message:      api.ChatMessage{Role: api.Assistant, Content: res.Text},
 		}},
 	}
-	if u := res.Usage; u != nil {
-		body.Usage = &api.Usage{
-			PromptTokens:     int(u.PromptTokens),
-			CompletionTokens: int(u.CompleteToken),
-			TotalTokens:      int(u.PromptTokens + u.CompleteToken),
-		}
-	}
+	body.Usage = apiUsage(res.Usage)
 	return body, nil
+}
+
+func apiUsage(u *connector.Usage) *api.Usage {
+	if u == nil {
+		return nil
+	}
+	return &api.Usage{
+		PromptTokens:     int(u.PromptTokens),
+		CompletionTokens: int(u.CompleteToken),
+		TotalTokens:      int(u.PromptTokens + u.CompleteToken),
+	}
 }
 
 func connectorRequest(req *api.ChatCompletionRequest) connector.Request {

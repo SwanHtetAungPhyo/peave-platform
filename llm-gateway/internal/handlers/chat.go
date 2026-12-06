@@ -51,6 +51,10 @@ func (h *Handler) CreateChatCompletion(ctx context.Context, req api.CreateChatCo
 	if req.Params.XTraceId != nil {
 		traceID = *req.Params.XTraceId
 	}
+	streaming := req.Body.Stream != nil && *req.Body.Stream
+	if streaming && req.Params.IdempotencyKey != nil {
+		return badRequest(traceID, "idempotency_stream_unsupported", "Idempotency-Key cannot be used with stream"), nil
+	}
 	if h.Idem == nil || req.Params.IdempotencyKey == nil {
 		return h.createChatCompletion(ctx, req, traceID)
 	}
@@ -133,7 +137,11 @@ func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCo
 		}
 	}
 
-	body, err := h.cachedCompletion(ctx, h.resolveModel(ctx, req.Body, traceID), traceID)
+	resolved := h.resolveModel(ctx, req.Body, traceID)
+	if resolved.Stream != nil && *resolved.Stream {
+		return streamResponse{ctx: ctx, model: h.Model, req: resolved, traceID: traceID}, nil
+	}
+	body, err := h.cachedCompletion(ctx, resolved, traceID)
 	if err != nil {
 		return modelError(err, traceID)
 	}

@@ -88,15 +88,11 @@ func TestSemanticCacheHitAndScope(t *testing.T) {
 }
 
 func TestSemanticCacheBypass(t *testing.T) {
-	stream := true
-	streaming := request("hi")
-	streaming.Stream = &stream
 	for name, tc := range map[string]struct {
 		team string
 		req  api.ChatCompletionRequest
 	}{
 		"no team":     {"", request("hi")},
-		"streaming":   {"acme", streaming},
 		"long prompt": {"acme", request(strings.Repeat("a", maxCachePromptBytes+1))},
 	} {
 		f := &fakeCache{entries: map[semantic_cache.Scope]string{}}
