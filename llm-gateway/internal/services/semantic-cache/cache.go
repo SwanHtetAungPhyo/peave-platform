@@ -22,8 +22,7 @@ const (
 	DefaultDimensions int32   = 768
 	DefaultThreshold  float64 = 0.95
 
-	indexName = "idx:semcache"
-	keyPrefix = "semcache:"
+	baseName = "semcache"
 )
 
 var ErrEmptyEmbedding = errors.New("semantic_cache: model returned no embedding")
@@ -36,6 +35,8 @@ type (
 		redisClient     *redis.Client
 		cacheExpire     time.Duration
 		threshold       float64
+		indexName       string
+		keyPrefix       string
 	}
 
 	Scope struct {
@@ -74,6 +75,9 @@ func NewCache(
 	if threshold <= 0 || threshold > 1 {
 		threshold = DefaultThreshold
 	}
+	// Vectors from different models or dimensions are not comparable, so each
+	// combination gets its own index and keys.
+	namespace := fmt.Sprintf("%s:%s:%d", baseName, modelName, dimensions)
 	return &Cache{
 		embeddingClient: embeddingClient,
 		modelName:       modelName,
@@ -81,14 +85,16 @@ func NewCache(
 		redisClient:     redisClient,
 		cacheExpire:     cacheExpire,
 		threshold:       threshold,
+		indexName:       "idx:" + namespace,
+		keyPrefix:       namespace + ":",
 	}
 }
 
 func (sc *Cache) Dimensions() int32 { return sc.dimensions }
 
 func (sc *Cache) EnsureIndex(ctx context.Context) error {
-	err := sc.redisClient.FTCreate(ctx, indexName,
-		&redis.FTCreateOptions{OnHash: true, Prefix: []any{keyPrefix}},
+	err := sc.redisClient.FTCreate(ctx, sc.indexName,
+		&redis.FTCreateOptions{OnHash: true, Prefix: []any{sc.keyPrefix}},
 		&redis.FieldSchema{FieldName: "scope", FieldType: redis.SearchFieldTypeTag},
 		&redis.FieldSchema{
 			FieldName: "embedding",
@@ -101,14 +107,14 @@ func (sc *Cache) EnsureIndex(ctx context.Context) error {
 		},
 	).Err()
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "index already exists") {
-		log.Debug().Str("index", indexName).Msg("semantic cache index already exists")
+		log.Debug().Str("index", sc.indexName).Msg("semantic cache index already exists")
 		return nil
 	}
 	if err != nil {
-		log.Error().Err(err).Str("index", indexName).Msg("semantic cache index create failed")
+		log.Error().Err(err).Str("index", sc.indexName).Msg("semantic cache index create failed")
 		return fmt.Errorf("semantic_cache: create index: %w", err)
 	}
-	log.Info().Str("index", indexName).Int32("dimensions", sc.dimensions).Msg("semantic cache index created")
+	log.Info().Str("index", sc.indexName).Int32("dimensions", sc.dimensions).Msg("semantic cache index created")
 	return nil
 }
 
@@ -188,7 +194,7 @@ func (sc *Cache) Put(ctx context.Context, input *CachePutInput) error {
 
 func (sc *Cache) search(ctx context.Context, scope Scope, vec []float32) (*Hit, error) {
 	query := fmt.Sprintf("(@scope:{%s})=>[KNN 1 @embedding $vec AS dist]", scopeHash(scope))
-	res, err := sc.redisClient.FTSearchWithArgs(ctx, indexName, query, &redis.FTSearchOptions{
+	res, err := sc.redisClient.FTSearchWithArgs(ctx, sc.indexName, query, &redis.FTSearchOptions{
 		Params:         map[string]any{"vec": vectorBytes(vec)},
 		DialectVersion: 2,
 		Return:         []redis.FTSearchReturn{{FieldName: "dist"}, {FieldName: "response"}},
@@ -219,7 +225,7 @@ func (sc *Cache) constructKey(scope Scope) (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("semantic_cache: key id: %w", err)
 	}
-	return keyPrefix + scopeHash(scope) + ":" + hex.EncodeToString(b), nil
+	return sc.keyPrefix + scopeHash(scope) + ":" + hex.EncodeToString(b), nil
 }
 
 func (sc *Cache) Embed(ctx context.Context, prompt string) ([]float32, error) {

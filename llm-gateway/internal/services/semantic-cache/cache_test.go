@@ -24,14 +24,20 @@ func TestCacheRedis(t *testing.T) {
 	}
 	ctx := context.Background()
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	t.Cleanup(func() {
-		rdb.FTDropIndexWithArgs(ctx, indexName, &redis.FTDropIndexOptions{DeleteDocs: true})
-		rdb.Close()
-	})
-	rdb.FTDropIndexWithArgs(ctx, indexName, &redis.FTDropIndexOptions{DeleteDocs: true})
-
 	const dims = 8
 	c := NewCache(nil, "test", dims, rdb, time.Minute, 0.95)
+	otherModel := NewCache(nil, "test-other", dims, rdb, time.Minute, 0.95)
+	otherDims := NewCache(nil, "test", 2*dims, rdb, time.Minute, 0.95)
+	drop := func() {
+		for _, sc := range []*Cache{c, otherModel, otherDims} {
+			rdb.FTDropIndexWithArgs(ctx, sc.indexName, &redis.FTDropIndexOptions{DeleteDocs: true})
+		}
+	}
+	drop()
+	t.Cleanup(func() {
+		drop()
+		rdb.Close()
+	})
 	if err := c.EnsureIndex(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +70,28 @@ func TestCacheRedis(t *testing.T) {
 		t.Fatalf("other team must not see acme's entry: hit=%+v err=%v", hit, err)
 	}
 
-	keys, _ := rdb.Keys(ctx, keyPrefix+"*").Result()
+	keys, _ := rdb.Keys(ctx, c.keyPrefix+"*").Result()
 	if len(keys) != 1 {
 		t.Fatalf("want 1 key, got %v", keys)
 	}
 	if ttl := rdb.TTL(ctx, keys[0]).Val(); ttl <= 0 || ttl > time.Minute {
 		t.Fatalf("ttl not set: %v", ttl)
+	}
+
+	if err := otherModel.EnsureIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := otherModel.search(ctx, acme, unit(dims, 0)); err != nil || hit != nil {
+		t.Fatalf("other embedding model must not see the entry: hit=%+v err=%v", hit, err)
+	}
+
+	if err := otherDims.EnsureIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := otherDims.Put(ctx, &CachePutInput{Scope: acme, Response: "wide answer", Embedding: unit(2*dims, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := otherDims.search(ctx, acme, unit(2*dims, 0)); err != nil || hit == nil || hit.Response != "wide answer" {
+		t.Fatalf("changed dimensions should still work: hit=%+v err=%v", hit, err)
 	}
 }

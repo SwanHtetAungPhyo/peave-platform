@@ -20,6 +20,7 @@ import (
 	"peave.ai.llm.gateway/internal/services/idempotency"
 	"peave.ai.llm.gateway/internal/services/limiter"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
+	semantic_cache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
 
 func main() {
@@ -52,7 +53,7 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0)), limiter.New(rdb), limits)
+	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb)), limiter.New(rdb), limits)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -106,4 +107,35 @@ func newJudge(ctx context.Context) *prompt_judge.Judge {
 		log.Fatalf("prompt judge: %v", err)
 	}
 	return judge
+}
+
+// newSemanticCache returns nil, which disables caching, unless
+// SEMANTIC_CACHE_ENABLED=true and its dependencies are available.
+func newSemanticCache(ctx context.Context, rdb *redis.Client) handlers.ResponseCache {
+	if os.Getenv("SEMANTIC_CACHE_ENABLED") != "true" {
+		return nil
+	}
+	apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
+	if apiKey == "" {
+		log.Printf("semantic cache disabled: GEMINI_API_KEY not set")
+		return nil
+	}
+	ttl, err := time.ParseDuration(envOr("SEMANTIC_CACHE_TTL", "1h"))
+	if err != nil || ttl <= 0 {
+		log.Fatalf("semantic cache: SEMANTIC_CACHE_TTL must be a positive duration such as 1h")
+	}
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+	})
+	if err != nil {
+		log.Fatalf("semantic cache: gemini client: %v", err)
+	}
+	cache := semantic_cache.NewCache(client, envOr("EMBEDDING_MODEL", "gemini-embedding-001"),
+		semantic_cache.DefaultDimensions, rdb, ttl, semantic_cache.DefaultThreshold)
+	if err := cache.EnsureIndex(ctx); err != nil {
+		log.Printf("semantic cache disabled: %v", err)
+		return nil
+	}
+	return cache
 }

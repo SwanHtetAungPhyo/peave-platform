@@ -26,13 +26,16 @@ type Handler struct {
 	Guard *guardrail.Guards
 	Judge *prompt_judge.Judge
 	Idem  *idempotency.Store
+	Cache ResponseCache
 }
 
-func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store) *Handler {
+// New builds the handler. A nil cache disables semantic caching.
+func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache) *Handler {
 	return &Handler{
 		Guard: g,
 		Judge: j,
 		Idem:  idem,
+		Cache: cache,
 	}
 }
 
@@ -81,6 +84,8 @@ func (h *Handler) CreateChatCompletion(ctx context.Context, req api.CreateChatCo
 			Headers: api.CreateChatCompletion200ResponseHeaders{XTraceId: &traceID, IdempotentReplayed: &replayed},
 			Body:    body,
 		}, nil
+	default:
+		//panic("unhandled default case")
 	}
 
 	resp, err := h.createChatCompletion(ctx, req, traceID)
@@ -121,24 +126,32 @@ func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCo
 		}
 	}
 
-	last := req.Body.Messages[len(req.Body.Messages)-1]
-
+	body, err := h.cachedCompletion(ctx, req.Body, traceID)
+	if err != nil {
+		return nil, err
+	}
 	return api.CreateChatCompletion200JSONResponse{
 		Headers: api.CreateChatCompletion200ResponseHeaders{XTraceId: &traceID},
-		Body: api.ChatCompletionResponse{
-			Id:      "chatcmpl_placeholder",
-			Object:  "chat.completion",
-			Created: time.Now().Unix(),
-			Model:   req.Body.Model,
-			Choices: []api.ChatCompletionChoice{{
-				Index:        0,
-				FinishReason: "stop",
-				Message: api.ChatMessage{
-					Role:    "assistant",
-					Content: "placeholder: " + last.Content,
-				},
-			}},
-		},
+		Body:    body,
+	}, nil
+}
+
+// complete is a placeholder for the upstream model call.
+func (h *Handler) complete(_ context.Context, req *api.ChatCompletionRequest) (api.ChatCompletionResponse, error) {
+	last := req.Messages[len(req.Messages)-1]
+	return api.ChatCompletionResponse{
+		Id:      "chatcmpl_placeholder",
+		Object:  "chat.completion",
+		Created: time.Now().Unix(),
+		Model:   req.Model,
+		Choices: []api.ChatCompletionChoice{{
+			Index:        0,
+			FinishReason: "stop",
+			Message: api.ChatMessage{
+				Role:    "assistant",
+				Content: "placeholder: " + last.Content,
+			},
+		}},
 	}, nil
 }
 
