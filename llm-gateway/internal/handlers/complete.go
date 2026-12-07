@@ -91,6 +91,8 @@ func modelError(err error, traceID string) (api.CreateChatCompletionResponseObje
 		return resp, nil
 	case connector.ContextTooLong:
 		return badRequest(traceID, "context_length_exceeded", "The messages are too long for this model"), nil
+	case connector.UnknownModel:
+		return badRequest(traceID, "model_not_found", "This model does not exist or is not configured"), nil
 	case connector.InvalidRequest:
 		return badRequest(traceID, "provider_rejected_request", "The model provider rejected the request. Check the model name and messages"), nil
 	}

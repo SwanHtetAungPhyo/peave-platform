@@ -71,8 +71,9 @@ The server loads `.env` from the directory you run it in. Variables already set
 in your shell take priority.
 
 Send a model name as `model`: `gemini-*` goes to Gemini and `glm-*` to GLM, if its
-key is set. Without any key the server starts, but chat requests return `502`. The
-prompt judge, complexity agent and semantic cache always need the Gemini key.
+key is set. `MODEL_ALIASES` adds short names such as `smart`. Without any key the
+server starts, but chat requests return `502`. The prompt judge, complexity agent and
+semantic cache always need the Gemini key.
 
 The server listens on `:8080`; set `ADDR` to change it.
 

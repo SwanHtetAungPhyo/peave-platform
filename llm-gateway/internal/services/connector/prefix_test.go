@@ -23,7 +23,7 @@ func TestByPrefix(t *testing.T) {
 	for _, model := range []string{"", "auto", "my-glm-5.4"} {
 		_, err := Collect(c.Stream(context.Background(), Request{Model: model}))
 		var ce *Error
-		if !errors.As(err, &ce) || ce.Kind != InvalidRequest {
+		if !errors.As(err, &ce) || ce.Kind != UnknownModel {
 			t.Errorf("%q: got %v", model, err)
 		}
 	}

@@ -25,6 +25,9 @@ type Handler struct {
 	Cache  ResponseCache
 	Router *router.Router
 	Model  connector.Connector
+
+	// Aliases maps names such as "smart" to a model, or to "auto".
+	Aliases map[string]string
 }
 
 // New builds the handler. A nil judge lets suspicious prompts through, a nil cache disables semantic caching, and a nil

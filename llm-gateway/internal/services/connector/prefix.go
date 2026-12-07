@@ -18,6 +18,6 @@ func (b ByPrefix) Stream(ctx context.Context, req Request) iter.Seq2[Event, erro
 		}
 	}
 	return func(yield func(Event, error) bool) {
-		yield(Event{}, &Error{Kind: InvalidRequest, Err: fmt.Errorf("no configured provider serves model %q", req.Model)})
+		yield(Event{}, &Error{Kind: UnknownModel, Err: fmt.Errorf("no configured provider serves model %q", req.Model)})
 	}
 }

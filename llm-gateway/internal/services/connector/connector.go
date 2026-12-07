@@ -77,6 +77,7 @@ const (
 	Unavailable    Kind   = "unavailable" // overloaded, 5xx or network failure
 	InvalidRequest Kind   = "invalid_request"
 	ContextTooLong Kind   = "context_too_long"
+	UnknownModel   Kind   = "unknown_model"
 	Unauthorized   Kind   = "unauthorized" // the gateway's provider key is bad
 )
 

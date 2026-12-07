@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -79,14 +80,16 @@ func main() {
 	}
 
 	memCache := persistence.NewInMemoryStore(time.Second * 10)
-	r, err := server.New(handlers.New(
+	h := handlers.New(
 		guards,
 		judge,
 		idempotency.New(rdb, 0, 0),
 		newSemanticCache(context.Background(), rdb),
 		newRouter(context.Background()),
 		newConnector(context.Background()),
-	), limiter.New(rdb), limits, store, memCache)
+	)
+	h.Aliases = modelAliases(os.Getenv("MODEL_ALIASES"))
+	r, err := server.New(h, limiter.New(rdb), limits, store, memCache)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -120,6 +123,23 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// modelAliases reads a list such as "smart=gemini-x,fast=glm-y".
+func modelAliases(list string) map[string]string {
+	aliases := map[string]string{}
+	for pair := range strings.SplitSeq(list, ",") {
+		if strings.TrimSpace(pair) == "" {
+			continue
+		}
+		name, model, _ := strings.Cut(pair, "=")
+		name, model = strings.TrimSpace(name), strings.TrimSpace(model)
+		if name == "" || model == "" {
+			log.Fatalf("MODEL_ALIASES: %q must look like smart=gemini-x", pair)
+		}
+		aliases[name] = model
+	}
+	return aliases
 }
 
 func redisOptions() *redis.Options {

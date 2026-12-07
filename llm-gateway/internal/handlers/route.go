@@ -15,6 +15,11 @@ const autoModel = "auto"
 // resolveModel returns the request with a concrete model. It copies the request
 // when it changes it, so the caller's original stays intact.
 func (h *Handler) resolveModel(ctx context.Context, req *api.ChatCompletionRequest, traceID string) *api.ChatCompletionRequest {
+	if model, ok := h.Aliases[req.Model]; ok {
+		aliased := *req
+		aliased.Model = model
+		req = &aliased
+	}
 	if h.Router == nil || req.Model != autoModel {
 		return req
 	}

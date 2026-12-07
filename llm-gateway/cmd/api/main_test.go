@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
@@ -40,5 +41,15 @@ func TestRedisTLS(t *testing.T) {
 		if got := redisOptions().TLSConfig != nil; got != want {
 			t.Errorf("REDIS_TLS=%q: TLS %v, want %v", value, got, want)
 		}
+	}
+}
+
+func TestModelAliases(t *testing.T) {
+	got := modelAliases("smart=gemini-x, fast = glm-y,")
+	if want := map[string]string{"smart": "gemini-x", "fast": "glm-y"}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := modelAliases(""); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
 	}
 }

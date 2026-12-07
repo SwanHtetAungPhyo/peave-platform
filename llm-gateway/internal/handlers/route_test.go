@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"peave.ai.llm.gateway/internal/api"
+	"peave.ai.llm.gateway/internal/services/connector"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/router"
 	semanticcache "peave.ai.llm.gateway/internal/services/semantic-cache"
@@ -72,5 +73,41 @@ func TestRouteInput(t *testing.T) {
 	})
 	if want := (router.Input{System: "sys", History: []string{"one"}, Prompt: "two"}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAliases(t *testing.T) {
+	engine, err := router.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := router.NewRouter(engine, nil, router.Models{Small: "gemini-s", Medium: "gemini-m", Large: "gemini-l"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(guardrail.NewGuards(), nil, nil, nil, rt, connector.ByPrefix{"gemini-": echo{}})
+	h.Aliases = map[string]string{"smart": "gemini-x", "pick": "auto"}
+	for name, want := range map[string]string{"smart": "gemini-x", "gemini-y": "gemini-y", "pick": "gemini-m", "nope": ""} {
+		body := request("hello there")
+		body.Model = name
+		resp, err := h.CreateChatCompletion(context.Background(), api.CreateChatCompletionRequestObject{Body: &body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch r := resp.(type) {
+		case api.CreateChatCompletion200JSONResponse:
+			if r.Body.Model != want {
+				t.Errorf("%s: got %q, want %q", name, r.Body.Model, want)
+			}
+		case api.CreateChatCompletion400JSONResponse:
+			if want != "" || *r.Error.Code != "model_not_found" {
+				t.Errorf("%s: got error %q", name, *r.Error.Code)
+			}
+		default:
+			t.Errorf("%s: got %T", name, resp)
+		}
+		if body.Model != name {
+			t.Errorf("%s: the original request was changed to %q", name, body.Model)
+		}
 	}
 }
