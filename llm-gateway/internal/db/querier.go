@@ -17,6 +17,7 @@ type Querier interface {
 	DeleteTeam(ctx context.Context, id string) (int64, error)
 	DeleteUser(ctx context.Context, id string) (int64, error)
 	GetAPIKey(ctx context.Context, id string) (ApiKey, error)
+	GetAPIKeyWithTeam(ctx context.Context, id string) (GetAPIKeyWithTeamRow, error)
 	GetMember(ctx context.Context, arg GetMemberParams) (TeamUserRelation, error)
 	GetTeam(ctx context.Context, id string) (Team, error)
 	GetUser(ctx context.Context, id string) (User, error)

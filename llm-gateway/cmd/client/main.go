@@ -43,17 +43,17 @@ type event struct {
 	} `json:"error"`
 }
 
-type client struct{ url, key, team, model string }
+type client struct{ url, key, model string }
 
 func main() {
 	var c client
 	flag.StringVar(&c.url, "url", "http://localhost:8080", "gateway address")
-	flag.StringVar(&c.team, "team", "dev", "team name")
 	flag.StringVar(&c.model, "model", "auto", "model name")
 	system := flag.String("system", "", "system prompt")
 	flag.Parse()
 	if c.key = os.Getenv("GATEWAY_KEY"); c.key == "" {
-		c.key = "gk_dev"
+		fmt.Fprintln(os.Stderr, "Set GATEWAY_KEY to a gateway key. README.md shows how to create one.")
+		os.Exit(2)
 	}
 
 	var start []message
@@ -116,7 +116,6 @@ func (c client) ask(ctx context.Context, chat []message, out io.Writer) (string,
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
-	req.Header.Set("X-Team-Id", c.team)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

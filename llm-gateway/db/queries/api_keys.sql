@@ -18,3 +18,8 @@ UPDATE api_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1;
 -- name: TouchAPIKey :exec
 UPDATE api_keys SET last_used_at = now()
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
+
+-- name: GetAPIKeyWithTeam :one
+SELECT sqlc.embed(api_keys), teams.requests_per_minute
+FROM api_keys JOIN teams ON teams.id = api_keys.team_id
+WHERE api_keys.id = $1;

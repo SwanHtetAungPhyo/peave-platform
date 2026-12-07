@@ -2,7 +2,6 @@ OAPI_CODEGEN_VERSION ?= v2.7.0
 OAPI_CODEGEN         ?= go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION)
 
 SPEC    := api/openapi.yaml
-GEN_PKG := api
 GEN_OUT := internal/api/api.gen.go
 
 ADMIN_OUT := internal/adminapi/adminapi.gen.go
@@ -21,9 +20,9 @@ deps: ## Add runtime deps the generated code imports
 
 generate: $(GEN_OUT) ## Generate gin server, types and embedded spec
 
-$(GEN_OUT): $(SPEC) Makefile
+$(GEN_OUT): $(SPEC) api/codegen.yaml api/built.overlay.yaml Makefile
 	@mkdir -p $(dir $@)
-	$(OAPI_CODEGEN) -generate types,gin,strict-server,spec -package $(GEN_PKG) -o $@ $(SPEC)
+	$(OAPI_CODEGEN) -config api/codegen.yaml $(SPEC)
 
 generate-admin: ## Generate the /admin server and types only
 	@mkdir -p $(dir $(ADMIN_OUT))

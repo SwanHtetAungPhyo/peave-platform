@@ -33,6 +33,7 @@ paths:
       operationId: createChatCompletion
       summary: Create a chat completion
       parameters:
+        - $ref: "#/components/parameters/GatewayKeyHeader"
         - $ref: "#/components/parameters/TraceId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -817,6 +818,16 @@ components:
       description: "Gateway API key, sent as `Authorization: Bearer gk_…`."
 
   parameters:
+    GatewayKeyHeader:
+      name: Authorization
+      in: header
+      required: true
+      description: |
+        The gateway key, as `Bearer gk_<id>_<secret>`. Same header as the
+        `gatewayKey` security scheme; listed here so the generated handler receives it.
+      schema:
+        type: string
+      example: Bearer gk_<id>_<secret>
     TraceId:
       name: X-Trace-Id
       in: header
@@ -1342,7 +1353,7 @@ components:
           minimum: 1
           maximum: 1000000
           default: 60
-          description: Stored, but not enforced yet.
+          description: Shared by all of the team's keys. A change applies within 10 seconds.
         allowed_models:
           type: array
           uniqueItems: true

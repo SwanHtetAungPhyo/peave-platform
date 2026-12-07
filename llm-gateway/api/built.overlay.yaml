@@ -1,0 +1,30 @@
+# Removes planned chat features before code generation, so the gateway rejects
+# them instead of accepting and ignoring them. Delete an action once it is built.
+overlay: 1.0.0
+info:
+  title: Built features only
+  version: 0.1.0
+actions:
+  - target: $.components.schemas.ChatCompletionRequest.properties.max_tokens
+    remove: true
+  - target: $.components.schemas.ChatCompletionRequest.properties.response_format
+    remove: true
+  - target: $.components.schemas.ChatCompletionRequest.properties.tools
+    remove: true
+  - target: $.components.schemas.ChatCompletionRequest.properties.tool_choice
+    remove: true
+  - target: $.components.schemas.ChatMessage.properties.tool_calls
+    remove: true
+  - target: $.components.schemas.ChatMessage.properties.tool_call_id
+    remove: true
+  - target: $.components.schemas.ChatMessage.properties.content.nullable
+    remove: true
+  - target: $.components.schemas.ChatMessage.properties.content.description
+    remove: true
+  - target: $.components.schemas.Role.description
+    remove: true
+  - target: $.components.schemas.Role.enum
+    remove: true
+  - target: $.components.schemas.Role
+    update:
+      enum: [system, user, assistant]

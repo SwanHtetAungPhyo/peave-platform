@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-contrib/cache/persistence"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
@@ -30,12 +31,10 @@ import (
 	"peave.ai.llm.gateway/internal/services/limiter"
 	"peave.ai.llm.gateway/internal/services/prompt_judge"
 	"peave.ai.llm.gateway/internal/services/router"
-	semantic_cache "peave.ai.llm.gateway/internal/services/semantic-cache"
+	semanticcache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
 
 func main() {
-	// Variables that are already set win over .env, and the file is optional.
-	// The error is not logged because it can quote the file's contents.
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Fatal("cannot load .env: check its syntax and permissions")
 	}
@@ -66,9 +65,9 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	var store db.Querier // nil turns the /admin endpoints off
+	var store db.Querier // without it, chat and /admin return 503
 	if url := os.Getenv("DATABASE_URL"); url == "" {
-		log.Printf("admin endpoints disabled: DATABASE_URL not set")
+		log.Printf("chat and admin endpoints disabled: DATABASE_URL not set")
 	} else {
 		// The error is not logged because it can quote the URL.
 		pool, err := pgxpool.New(context.Background(), url)
@@ -79,7 +78,15 @@ func main() {
 		store = db.New(pool)
 	}
 
-	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background()), newConnector(context.Background())), limiter.New(rdb), limits, store)
+	memCache := persistence.NewInMemoryStore(time.Second * 10)
+	r, err := server.New(handlers.New(
+		guards,
+		judge,
+		idempotency.New(rdb, 0, 0),
+		newSemanticCache(context.Background(), rdb),
+		newRouter(context.Background()),
+		newConnector(context.Background()),
+	), limiter.New(rdb), limits, store, memCache)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -202,8 +209,8 @@ func newSemanticCache(ctx context.Context, rdb *redis.Client) handlers.ResponseC
 	if err != nil {
 		log.Fatalf("semantic cache: gemini client: %v", err)
 	}
-	cache := semantic_cache.NewCache(client, envOr("EMBEDDING_MODEL", "gemini-embedding-001"),
-		semantic_cache.DefaultDimensions, rdb, ttl, semantic_cache.DefaultThreshold)
+	cache := semanticcache.NewCache(client, envOr("EMBEDDING_MODEL", "gemini-embedding-001"),
+		semanticcache.DefaultDimensions, rdb, ttl, semanticcache.DefaultThreshold)
 	if err := cache.EnsureIndex(ctx); err != nil {
 		log.Printf("semantic cache disabled: %v", err)
 		return nil

@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"strings"
+	"time"
+
+	"peave.ai.llm.gateway/internal/db"
 )
 
 const prefix, idLen, secretLen = "gk_", 12, 26
@@ -31,6 +34,12 @@ func Parse(key string) (id, secret string, ok bool) {
 // Matches compares in constant time.
 func Matches(secret string, hash []byte) bool {
 	return subtle.ConstantTimeCompare(digest(secret), hash) == 1
+}
+
+// Usable reports whether secret belongs to k and k is neither revoked nor expired.
+func Usable(k db.ApiKey, secret string) bool {
+	return Matches(secret, k.SecretHash) && k.RevokedAt == nil &&
+		(k.ExpiresAt == nil || k.ExpiresAt.After(time.Now()))
 }
 
 func digest(secret string) []byte {

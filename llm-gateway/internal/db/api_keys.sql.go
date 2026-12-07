@@ -68,6 +68,35 @@ func (q *Queries) GetAPIKey(ctx context.Context, id string) (ApiKey, error) {
 	return i, err
 }
 
+const getAPIKeyWithTeam = `-- name: GetAPIKeyWithTeam :one
+SELECT api_keys.id, api_keys.team_id, api_keys.name, api_keys.scope, api_keys.secret_hash, api_keys.created_at, api_keys.expires_at, api_keys.last_used_at, api_keys.revoked_at, teams.requests_per_minute
+FROM api_keys JOIN teams ON teams.id = api_keys.team_id
+WHERE api_keys.id = $1
+`
+
+type GetAPIKeyWithTeamRow struct {
+	ApiKey            ApiKey
+	RequestsPerMinute int32
+}
+
+func (q *Queries) GetAPIKeyWithTeam(ctx context.Context, id string) (GetAPIKeyWithTeamRow, error) {
+	row := q.db.QueryRow(ctx, getAPIKeyWithTeam, id)
+	var i GetAPIKeyWithTeamRow
+	err := row.Scan(
+		&i.ApiKey.ID,
+		&i.ApiKey.TeamID,
+		&i.ApiKey.Name,
+		&i.ApiKey.Scope,
+		&i.ApiKey.SecretHash,
+		&i.ApiKey.CreatedAt,
+		&i.ApiKey.ExpiresAt,
+		&i.ApiKey.LastUsedAt,
+		&i.ApiKey.RevokedAt,
+		&i.RequestsPerMinute,
+	)
+	return i, err
+}
+
 const listAPIKeys = `-- name: ListAPIKeys :many
 SELECT id, team_id, name, scope, secret_hash, created_at, expires_at, last_used_at, revoked_at FROM api_keys
 WHERE id > $1 AND ($2::text IS NULL OR team_id = $2)

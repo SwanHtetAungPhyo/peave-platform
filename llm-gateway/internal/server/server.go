@@ -6,6 +6,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/gin-contrib/cache/persistence"
 	"github.com/gin-gonic/gin"
 	ginmiddleware "github.com/oapi-codegen/gin-middleware"
 	"peave.ai.llm.gateway/internal/services/limiter"
@@ -16,28 +17,27 @@ import (
 
 // New builds the gin engine with the generated routes registered on it.
 //
-// A nil store turns the /admin endpoints off.
+// Without a store, chat and /admin return 503. memCache holds recently used chat keys.
 //
 // Middleware order: trace -> auth -> rate limit -> OpenAPI validation -> strict handler.
-func New(h api.StrictServerInterface, rl *limiter.Limiter, limit *limiter.Limits, store db.Querier) (*gin.Engine, error) {
+func New(h api.StrictServerInterface, rl *limiter.Limiter, limit *limiter.Limits, store db.Querier, memCache *persistence.InMemoryStore) (*gin.Engine, error) {
 	spec, err := api.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load embedded openapi spec: %w", err)
 	}
 
 	r := gin.New()
-	// Cancel model calls when the client disconnects.
 	r.ContextWithFallback = true
+
 	r.Use(gin.Logger(), gin.Recovery())
 
-	// Unauthenticated, outside the OpenAPI spec: for load balancers / k8s probes.
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
 	v := r.Group("",
 		traceID(),
-		auth(),
+		auth(store, memCache),
 		rateLimit(rl, *limit),
 		validate(spec),
 	)

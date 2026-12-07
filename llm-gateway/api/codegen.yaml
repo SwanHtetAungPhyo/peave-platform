@@ -1,0 +1,12 @@
+package: api
+output: internal/api/api.gen.go
+generate:
+  gin-server: true
+  strict-server: true
+  models: true
+  embedded-spec: true
+output-options:
+  # /admin is generated into internal/adminapi. Add an operation here when it has a handler.
+  include-operation-ids: [createChatCompletion]
+  overlay:
+    path: api/built.overlay.yaml

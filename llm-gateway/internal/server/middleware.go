@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"peave.ai.llm.gateway/internal/services/limiter"
@@ -19,6 +18,7 @@ const (
 	traceHeader = "X-Trace-Id"
 	traceCtxKey = "trace_id"
 	teamCtxKey  = "team"
+	limitCtxKey = "limit"
 )
 
 // traceID uses the caller's X-Trace-Id or generates one, writes it back onto
@@ -38,22 +38,6 @@ func traceID() gin.HandlerFunc {
 	}
 }
 
-// auth is a placeholder bearer check. Replace the prefix check with a real
-// key lookup and stash the resolved key/team on the context for handlers.
-func auth() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-		teamName := c.GetHeader("X-Team-Id")
-		if !ok || !strings.HasPrefix(token, "gk_") {
-			abortError(c, http.StatusUnauthorized, "authentication_error", "missing or invalid gateway key")
-			return
-		}
-		// TODO: look up token, c.Set("gateway_key", key)
-		c.Set(teamCtxKey, teamName)
-		c.Next()
-	}
-}
-
 // abortError writes the spec's Error shape and stops the chain.
 func abortError(c *gin.Context, status int, errType, msg string) {
 	var body api.Error
@@ -65,10 +49,15 @@ func abortError(c *gin.Context, status int, errType, msg string) {
 	c.AbortWithStatusJSON(status, body)
 }
 
+// rateLimit uses the limit that auth found for the team, or else limits.
 func rateLimit(rl *limiter.Limiter, limits limiter.Limits) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		team := c.GetString(teamCtxKey)
-		d, err := rl.Allow(c.Request.Context(), team, limits.Get(team), 1)
+		limit, ok := c.Value(limitCtxKey).(limiter.Limit)
+		if !ok {
+			limit = limits.Get(team)
+		}
+		d, err := rl.Allow(c.Request.Context(), team, limit, 1)
 		if err != nil {
 			// d is the in-memory fallback's answer; keep serving.
 			log.Printf("ratelimit: redis unavailable, using local bucket: %v", err)

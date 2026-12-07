@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gin-contrib/cache/persistence"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -27,7 +28,7 @@ func engine(t *testing.T, store db.Querier) http.Handler {
 	gin.SetMode(gin.TestMode)
 	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
-	r, err := New(&handlers.Handler{}, limiter.New(rdb), &limiter.Limits{Default: limiter.Limit{Capacity: 1000, PerSec: 1000}}, store)
+	r, err := New(&handlers.Handler{}, limiter.New(rdb), &limiter.Limits{Default: limiter.Limit{Capacity: 1000, PerSec: 1000}}, store, persistence.NewInMemoryStore(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +129,11 @@ func TestAdminCRUD(t *testing.T) {
 	callAs("gk_dev", 401, "GET", "/admin/users", "")
 	callAs("gk_"+adminID+"_"+strings.Repeat("A", 26), 401, "GET", "/admin/users", "")
 	callAs(inference, 403, "GET", "/admin/users", "")
+
+	// The chat lookup joins the team's limit.
+	if row, err := store.GetAPIKeyWithTeam(ctx, adminID); err != nil || row.ApiKey.TeamID != "platform" || row.RequestsPerMinute != 60 {
+		t.Errorf("got %+v, %v", row, err)
+	}
 
 	// Users
 	ann := call(201, "POST", "/admin/users", `{"name":"Ann"}`)["id"].(string)

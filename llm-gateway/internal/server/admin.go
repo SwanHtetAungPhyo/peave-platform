@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -67,8 +66,7 @@ func adminAuth(store db.Querier) gin.HandlerFunc {
 			adminError(c, err)
 			return
 		}
-		if err != nil || !apikey.Matches(secret, key.SecretHash) || key.RevokedAt != nil ||
-			(key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now())) {
+		if err != nil || !apikey.Usable(key, secret) {
 			unauthorized()
 			return
 		}
