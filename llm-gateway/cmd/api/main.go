@@ -35,6 +35,10 @@ import (
 	semanticcache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
 
+// shutdownTimeout lets the longest answer finish. The extra time is for the checks
+// before the model call. The host must wait at least as long before it kills us.
+const shutdownTimeout = handlers.ModelTimeout + 10*time.Second
+
 func main() {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Fatal("cannot load .env: check its syntax and permissions")
@@ -110,8 +114,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-ctx.Done()
+	stop() // a second Ctrl+C exits at once
+	log.Printf("shutting down after running requests finish, in at most %s", shutdownTimeout)
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)

@@ -75,7 +75,9 @@ key is set. `MODEL_ALIASES` adds short names such as `smart`. Without any key th
 server starts, but chat requests return `502`. The prompt judge, complexity agent and
 semantic cache always need the Gemini key.
 
-The server listens on `:8080`; set `ADDR` to change it.
+The server listens on `:8080`; set `ADDR` to change it. After Ctrl+C or `SIGTERM` it
+finishes running answers, which can take 130 seconds. Let your host wait that long, or
+press Ctrl+C again to exit at once.
 
 `make generate` builds the chat code from the OpenAPI file, without planned
 features. When you build one, add its operation to `api/codegen.yaml` or delete its

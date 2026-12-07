@@ -49,7 +49,7 @@ func (s streamResponse) VisitCreateChatCompletionResponse(w http.ResponseWriter)
 	if s.model == nil {
 		return writeModelError(w, errNoModel, s.traceID)
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, modelTimeout)
+	ctx, cancel := context.WithTimeout(s.ctx, ModelTimeout)
 	defer cancel()
 
 	chunk := completionChunk{

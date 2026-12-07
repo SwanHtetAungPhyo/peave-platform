@@ -13,9 +13,9 @@ import (
 	"peave.ai.llm.gateway/internal/services/connector"
 )
 
-// modelTimeout must stay below idempotency.DefaultLockTTL, or a retry could
+// ModelTimeout is the longest a model may take to answer. It must stay below idempotency.DefaultLockTTL, or a retry could
 // start a second model call while the first is still running.
-const modelTimeout = 2 * time.Minute
+const ModelTimeout = 2 * time.Minute
 
 var errNoModel = errors.New("no model provider is configured")
 
@@ -24,7 +24,7 @@ func (h *Handler) complete(ctx context.Context, req *api.ChatCompletionRequest) 
 	if h.Model == nil {
 		return api.ChatCompletionResponse{}, errNoModel
 	}
-	ctx, cancel := context.WithTimeout(ctx, modelTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ModelTimeout)
 	defer cancel()
 	res, err := connector.Collect(h.Model.Stream(ctx, connectorRequest(req)))
 	if err != nil {
