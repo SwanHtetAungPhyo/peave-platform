@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -82,6 +83,7 @@ func (s streamResponse) VisitCreateChatCompletionResponse(w http.ResponseWriter)
 		if err = streamErr; err != nil {
 			break
 		}
+		chunk.Model = cmp.Or(ev.Model, chunk.Model)
 		choice := chunkChoice{Delta: chunkDelta{Content: ev.Text}}
 		if !started {
 			choice.Delta.Role = api.Assistant

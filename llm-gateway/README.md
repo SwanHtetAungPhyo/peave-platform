@@ -40,6 +40,9 @@ Also planned for chat completions: `max_tokens`, `response_format` and tool call
 
 - Gemini and GLM connectors, chosen by model name
 - Streaming (skips the semantic cache)
+- One retry after a short provider fault, then the fallback model from `MODEL_FALLBACKS`,
+  which also takes over after 60 seconds of silence. Neither happens once part of the
+  answer has been sent
 - Prompt injection checks on user messages: fake chat markers are blocked, and an LLM
   judge decides about other suspicious or long ones. They pass if the judge is off or fails
 - Request rate limit per team, set through `/admin`
@@ -54,7 +57,7 @@ Also planned for chat completions: `max_tokens`, `response_format` and tool call
 1. More providers
 2. Allowed models per team
 3. Token limits and monthly budgets
-4. Retries, provider fallback and circuit breakers
+4. Circuit breakers, so a provider that is down is skipped at once
 5. Usage records, metrics and tracing
 6. Output checks that retry one tier up
 7. Evaluation set and feedback loop for routing

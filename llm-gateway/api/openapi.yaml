@@ -1132,7 +1132,7 @@ components:
           description: Unix timestamp (seconds).
         model:
           type: string
-          description: Concrete upstream model the alias resolved to.
+          description: The model that answered. Not an alias, and it can be the fallback of the model you asked for.
         choices:
           type: array
           items:

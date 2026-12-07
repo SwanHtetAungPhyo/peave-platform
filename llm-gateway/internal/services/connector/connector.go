@@ -42,6 +42,7 @@ type (
 		ToolCall *ToolCall
 		Finish   Finish
 		Usage    *Usage
+		Model    string // the model that answered; set by Resilient
 	}
 	Finish string
 	Kind   string
@@ -58,6 +59,7 @@ type (
 		ToolCalls []ToolCall
 		Finish    Finish
 		Usage     *Usage
+		Model     string
 	}
 )
 
@@ -103,7 +105,7 @@ func Collect(stream iter.Seq2[Event, error]) (Result, error) {
 			)
 		}
 		if ev.Finish != "" {
-			r.Finish, r.Usage, r.Text = ev.Finish, ev.Usage, text.String()
+			r.Finish, r.Usage, r.Model, r.Text = ev.Finish, ev.Usage, ev.Model, text.String()
 			return r, nil
 		}
 	}

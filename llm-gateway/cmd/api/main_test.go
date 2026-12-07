@@ -44,12 +44,14 @@ func TestRedisTLS(t *testing.T) {
 	}
 }
 
-func TestModelAliases(t *testing.T) {
-	got := modelAliases("smart=gemini-x, fast = glm-y,")
+func TestModelMap(t *testing.T) {
+	t.Setenv("MODEL_ALIASES", "smart=gemini-x, fast = glm-y,")
+	got := modelMap("MODEL_ALIASES")
 	if want := map[string]string{"smart": "gemini-x", "fast": "glm-y"}; !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if got := modelAliases(""); len(got) != 0 {
+	t.Setenv("MODEL_ALIASES", "")
+	if got := modelMap("MODEL_ALIASES"); len(got) != 0 {
 		t.Errorf("got %v, want none", got)
 	}
 }

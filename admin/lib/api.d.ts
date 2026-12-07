@@ -419,7 +419,7 @@ export interface components {
              * @description Unix timestamp (seconds).
              */
             created: number;
-            /** @description Concrete upstream model the alias resolved to. */
+            /** @description The model that answered. Not an alias, and it can be the fallback of the model you asked for. */
             model: string;
             choices: components["schemas"]["ChatCompletionChoice"][];
             usage?: components["schemas"]["Usage"];

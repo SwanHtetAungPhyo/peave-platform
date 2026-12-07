@@ -107,3 +107,9 @@ func TestEffortReachesTheConnector(t *testing.T) {
 		t.Errorf("got %q, want max", got)
 	}
 }
+
+func TestFallbackHasTimeLeft(t *testing.T) {
+	if ModelTimeout-connector.SilenceLimit < 30*time.Second {
+		t.Error("a silent model leaves its fallback too little time")
+	}
+}

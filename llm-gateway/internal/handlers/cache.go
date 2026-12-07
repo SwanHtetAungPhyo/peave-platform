@@ -57,7 +57,8 @@ func (h *Handler) cachedCompletion(ctx context.Context, req *api.ChatCompletionR
 		return body, err
 	}
 	// Without a vector the embedding call failed, so don't retry it here.
-	if len(vec) == 0 || !cacheable(body) {
+	// A fallback's answer must not replace the real model's once that works again.
+	if len(vec) == 0 || !cacheable(body) || body.Model != req.Model {
 		return body, nil
 	}
 	raw, err := json.Marshal(body)

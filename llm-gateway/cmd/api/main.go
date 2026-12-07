@@ -92,7 +92,7 @@ func main() {
 		newRouter(context.Background()),
 		newConnector(context.Background()),
 	)
-	h.Aliases = modelAliases(os.Getenv("MODEL_ALIASES"))
+	h.Aliases = modelMap("MODEL_ALIASES")
 	r, err := server.New(h, limiter.New(rdb), limits, store, memCache)
 	if err != nil {
 		log.Fatal(err)
@@ -131,21 +131,21 @@ func envOr(k, def string) string {
 	return def
 }
 
-// modelAliases reads a list such as "smart=gemini-x,fast=glm-y".
-func modelAliases(list string) map[string]string {
-	aliases := map[string]string{}
-	for pair := range strings.SplitSeq(list, ",") {
+// modelMap reads a setting such as "smart=gemini-x,fast=glm-y".
+func modelMap(setting string) map[string]string {
+	models := map[string]string{}
+	for pair := range strings.SplitSeq(os.Getenv(setting), ",") {
 		if strings.TrimSpace(pair) == "" {
 			continue
 		}
-		name, model, _ := strings.Cut(pair, "=")
-		name, model = strings.TrimSpace(name), strings.TrimSpace(model)
-		if name == "" || model == "" {
-			log.Fatalf("MODEL_ALIASES: %q must look like smart=gemini-x", pair)
+		from, to, _ := strings.Cut(pair, "=")
+		from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+		if from == "" || to == "" {
+			log.Fatalf("%s: %q must look like name=model", setting, pair)
 		}
-		aliases[name] = model
+		models[from] = to
 	}
-	return aliases
+	return models
 }
 
 func redisOptions() *redis.Options {
@@ -190,7 +190,13 @@ func newConnector(ctx context.Context) connector.Connector {
 	if len(providers) == 0 {
 		return nil
 	}
-	return providers
+	fallbacks := modelMap("MODEL_FALLBACKS")
+	for model, fallback := range fallbacks {
+		if !providers.Serves(fallback) {
+			log.Printf("MODEL_FALLBACKS: no configured provider serves %s, the fallback of %s", fallback, model)
+		}
+	}
+	return &connector.Resilient{Next: providers, Fallbacks: fallbacks}
 }
 
 // newJudge returns nil without an API key. Suspicious prompts then pass.

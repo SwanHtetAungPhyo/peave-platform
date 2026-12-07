@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 	"errors"
+	"iter"
 	"strings"
 	"testing"
 
 	"peave.ai.llm.gateway/internal/api"
+	"peave.ai.llm.gateway/internal/services/connector"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	semantic_cache "peave.ai.llm.gateway/internal/services/semantic-cache"
 )
@@ -110,5 +112,33 @@ func TestSemanticCacheFailureIsMiss(t *testing.T) {
 	}
 	if f.puts != 0 {
 		t.Fatal("must not store without an embedding")
+	}
+}
+
+// failing fails for the model "smart" only.
+type failing struct{ echo }
+
+func (f failing) Stream(ctx context.Context, req connector.Request) iter.Seq2[connector.Event, error] {
+	if req.Model == "smart" {
+		return broken{&connector.Error{Kind: connector.Unauthorized}}.Stream(ctx, req)
+	}
+	return f.echo.Stream(ctx, req)
+}
+
+func TestFallbackAnswer(t *testing.T) {
+	f := &fakeCache{entries: map[semantic_cache.Scope]string{}}
+	h := New(guardrail.NewGuards(), nil, nil, f, nil, &connector.Resilient{Next: failing{}, Fallbacks: map[string]string{"smart": "backup"}})
+	req := request("hi")
+	ctx := context.WithValue(context.Background(), teamCtxKey, "acme")
+	body, err := h.cachedCompletion(ctx, &req, "")
+	if err != nil || body.Model != "backup" {
+		t.Errorf("got model %q, %v", body.Model, err)
+	}
+	if f.gets != 1 || f.puts != 0 {
+		t.Errorf("gets=%d puts=%d, want a lookup and nothing stored", f.gets, f.puts)
+	}
+	w := stream(t, h, api.CreateChatCompletionParams{})
+	if s := w.Body.String(); !strings.Contains(s, `"model":"backup"`) || strings.Contains(s, `"model":"smart"`) {
+		t.Errorf("got %s", s)
 	}
 }

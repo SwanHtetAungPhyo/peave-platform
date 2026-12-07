@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -35,7 +36,7 @@ func (h *Handler) complete(ctx context.Context, req *api.ChatCompletionRequest) 
 		Id:      "chatcmpl_" + rand.Text(),
 		Object:  "chat.completion",
 		Created: time.Now().Unix(),
-		Model:   req.Model,
+		Model:   cmp.Or(res.Model, req.Model),
 		Choices: []api.ChatCompletionChoice{{
 			FinishReason: api.ChatCompletionChoiceFinishReason(res.Finish),
 			Message:      api.ChatMessage{Role: api.Assistant, Content: res.Text},
