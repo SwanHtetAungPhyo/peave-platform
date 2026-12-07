@@ -191,3 +191,32 @@ func TestStoppingReleasesProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestEffort(t *testing.T) {
+	for _, tc := range []struct {
+		model  string
+		effort connector.Effort
+		want   genai.ThinkingLevel // empty for no thinking config
+	}{
+		{"gemini-4-hydrogen", "", ""},
+		{"gemini-4-hydrogen", connector.EffortLow, genai.ThinkingLevelLow},
+		{"gemini-4-hydrogen", connector.EffortMedium, genai.ThinkingLevelMedium},
+		{"gemini-4-hydrogen", connector.EffortHigh, genai.ThinkingLevelHigh},
+		{"gemini-4-hydrogen", connector.EffortMax, genai.ThinkingLevelXhigh},
+		{"gemini-3.5-flash-lite", connector.EffortMax, genai.ThinkingLevelHigh},
+	} {
+		req := hello
+		req.Model, req.Effort = tc.model, tc.effort
+		_, cfg, err := translate(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got genai.ThinkingLevel
+		if cfg.ThinkingConfig != nil {
+			got = cfg.ThinkingConfig.ThinkingLevel
+		}
+		if got != tc.want || (tc.want == "") != (cfg.ThinkingConfig == nil) {
+			t.Errorf("%s %q: got %q, want %q", tc.model, tc.effort, got, tc.want)
+		}
+	}
+}

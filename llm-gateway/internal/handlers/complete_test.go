@@ -95,3 +95,15 @@ func TestModelErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestEffortReachesTheConnector(t *testing.T) {
+	req := request("hi")
+	if got := connectorRequest(&req).Effort; got != "" {
+		t.Errorf("got %q without effort", got)
+	}
+	effort := api.Max
+	req.Effort = &effort
+	if got := connectorRequest(&req).Effort; got != connector.EffortMax {
+		t.Errorf("got %q, want max", got)
+	}
+}

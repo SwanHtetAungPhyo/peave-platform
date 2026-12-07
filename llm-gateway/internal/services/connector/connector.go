@@ -18,10 +18,12 @@ type (
 		Message      []Message
 		MaxToken     int
 		Temperature  *float64
+		Effort       Effort // empty for the model's default
 		Tools        []Tool
 		OutPutSchema json.RawMessage
 	}
 	Role    string
+	Effort  string
 	Message struct {
 		Role       Role
 		Text       string
@@ -65,6 +67,10 @@ func (e *Error) Unwrap() error { return e.Err }
 var ErrIncomplete = errors.New("connector: stream ended without a finish event")
 
 const (
+	EffortLow      Effort = "low"
+	EffortMedium   Effort = "medium"
+	EffortHigh     Effort = "high"
+	EffortMax      Effort = "max"
 	System         Role   = "system"
 	User           Role   = "user"
 	Assistant      Role   = "assistant"
@@ -78,6 +84,7 @@ const (
 	InvalidRequest Kind   = "invalid_request"
 	ContextTooLong Kind   = "context_too_long"
 	UnknownModel   Kind   = "unknown_model"
+	NoEffort       Kind   = "no_effort"    // the model has no effort levels
 	Unauthorized   Kind   = "unauthorized" // the gateway's provider key is bad
 )
 

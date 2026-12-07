@@ -95,6 +95,13 @@ func translate(req connector.Request) ([]*genai.Content, *genai.GenerateContentC
 	if req.Temperature != nil {
 		cfg.Temperature = genai.Ptr(float32(*req.Temperature))
 	}
+	if req.Effort != "" {
+		level, err := thinkingLevel(req.Model, req.Effort)
+		if err != nil {
+			return nil, nil, err
+		}
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: level}
+	}
 	var system []*genai.Part
 	var contents []*genai.Content
 	for i, m := range req.Message {
@@ -120,6 +127,25 @@ func translate(req connector.Request) ([]*genai.Content, *genai.GenerateContentC
 	}
 	return contents, cfg, nil
 }
+
+// thinkingLevel uses the levels in https://aistudio.google.com/docs/thinking
+func thinkingLevel(model string, e connector.Effort) (genai.ThinkingLevel, error) {
+	switch e {
+	case connector.EffortLow:
+		return genai.ThinkingLevelLow, nil
+	case connector.EffortMedium:
+		return genai.ThinkingLevelMedium, nil
+	case connector.EffortHigh:
+		return genai.ThinkingLevelHigh, nil
+	case connector.EffortMax:
+		if strings.HasPrefix(model, "gemini-4-neon") || strings.HasPrefix(model, "gemini-4-hydrogen") {
+			return genai.ThinkingLevelXhigh, nil
+		}
+		return genai.ThinkingLevelHigh, nil
+	}
+	return "", fmt.Errorf("gemini: unknown effort %q", e)
+}
+
 func visibleText(c *genai.Content) string {
 	if c == nil {
 		return ""

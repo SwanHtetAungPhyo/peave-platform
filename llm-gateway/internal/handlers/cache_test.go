@@ -66,7 +66,7 @@ func TestSemanticCacheHitAndScope(t *testing.T) {
 		t.Fatalf("similar prompt should hit: got %q, want %q", got, first)
 	}
 
-	temp, effort := float32(0.2), "max"
+	temp, effort := float32(0.2), api.Max
 	withTemp, withEffort, otherModel := request("Explain Go"), request("Explain Go"), request("Explain Go")
 	withTemp.Temperature = &temp
 	withEffort.Effort = &effort

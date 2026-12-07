@@ -62,6 +62,9 @@ func connectorRequest(req *api.ChatCompletionRequest) connector.Request {
 		t := float64(*req.Temperature)
 		out.Temperature = &t
 	}
+	if req.Effort != nil {
+		out.Effort = connector.Effort(*req.Effort)
+	}
 	for _, m := range req.Messages {
 		out.Message = append(out.Message, connector.Message{Role: connector.Role(m.Role), Text: m.Content})
 	}
@@ -93,6 +96,8 @@ func modelError(err error, traceID string) (api.CreateChatCompletionResponseObje
 		return badRequest(traceID, "context_length_exceeded", "The messages are too long for this model"), nil
 	case connector.UnknownModel:
 		return badRequest(traceID, "model_not_found", "This model does not exist or is not configured"), nil
+	case connector.NoEffort:
+		return badRequest(traceID, "effort_unsupported", "This model does not support effort"), nil
 	case connector.InvalidRequest:
 		return badRequest(traceID, "provider_rejected_request", "The model provider rejected the request. Check the model name and messages"), nil
 	}

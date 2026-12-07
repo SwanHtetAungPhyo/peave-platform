@@ -194,3 +194,38 @@ func TestErrorTextOmitsKey(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestEffort(t *testing.T) {
+	for _, tc := range []struct {
+		model  string
+		effort connector.Effort
+		want   any // nil for no reasoning_effort
+	}{
+		{"glm-5.4", "", nil},
+		{"glm-4.6", "", nil},
+		{"glm-5.4", connector.EffortLow, "low"},
+		{"glm-5.4", connector.EffortMedium, "high"},
+		{"glm-5.3-flash", connector.EffortHigh, "high"},
+		{"glm-5.2", connector.EffortMax, "max"},
+	} {
+		var sent map[string]any
+		c := connect(t, func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewDecoder(r.Body).Decode(&sent)
+			sse(end("stop"))(w, r)
+		})
+		req := hello
+		req.Model, req.Effort = tc.model, tc.effort
+		if _, err := connector.Collect(c.Stream(context.Background(), req)); err != nil || sent["reasoning_effort"] != tc.want {
+			t.Errorf("%s %q: sent %v, %v; want %v", tc.model, tc.effort, sent["reasoning_effort"], err, tc.want)
+		}
+	}
+	for _, model := range []string{"glm-4.7", "glm-4v", "glm-5", "glm-5-turbo", "glm-5.1"} {
+		req := hello
+		req.Model, req.Effort = model, connector.EffortHigh
+		_, err := connector.Collect(connect(t, sse(end("stop"))).Stream(context.Background(), req))
+		var ce *connector.Error
+		if !errors.As(err, &ce) || ce.Kind != connector.NoEffort {
+			t.Errorf("%s: got %v", model, err)
+		}
+	}
+}

@@ -993,9 +993,12 @@ components:
           example: smart
         effort:
           type: string
-          minLength: 1
-          description: Reasoning effort to request from the model.
-          example: max
+          enum: [low, medium, high, max]
+          description: |
+            How much the model should think before it answers. Omit for the model's default.
+            If the model lacks a level, the gateway uses the closest one. Models without
+            effort levels return `400`.
+          example: high
         stream:
           type: boolean
           description: Send the answer as server-sent events. Cannot be combined with `Idempotency-Key`.

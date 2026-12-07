@@ -334,10 +334,13 @@ export interface components {
              */
             model: string;
             /**
-             * @description Reasoning effort to request from the model.
-             * @example max
+             * @description How much the model should think before it answers. Omit for the model's default.
+             *     If the model lacks a level, the gateway uses the closest one. Models without
+             *     effort levels return `400`.
+             * @example high
+             * @enum {string}
              */
-            effort?: string;
+            effort?: "low" | "medium" | "high" | "max";
             /** @description Send the answer as server-sent events. Cannot be combined with `Idempotency-Key`. */
             stream?: boolean;
             messages: components["schemas"]["ChatMessage"][];

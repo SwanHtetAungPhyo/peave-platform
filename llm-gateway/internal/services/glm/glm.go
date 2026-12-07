@@ -11,6 +11,7 @@ import (
 	"io"
 	"iter"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ type (
 		Stream      bool      `json:"stream"`
 		MaxTokens   int       `json:"max_tokens,omitempty"`
 		Temperature *float64  `json:"temperature,omitempty"`
+		Effort      string    `json:"reasoning_effort,omitempty"`
 	}
 	// chunk leaves out reasoning_content, the model's thinking.
 	chunk struct {
@@ -90,6 +92,9 @@ func (c *Connector) Stream(ctx context.Context, req connector.Request) iter.Seq2
 var errStopped = errors.New("glm: caller stopped reading")
 
 func (c *Connector) stream(ctx context.Context, req connector.Request, emit func(connector.Event) bool) error {
+	if req.Effort != "" && !hasEffort(req.Model) {
+		return &connector.Error{Kind: connector.NoEffort, Err: fmt.Errorf("glm: %s has no effort levels", req.Model)}
+	}
 	body, err := translate(req)
 	if err != nil {
 		return &connector.Error{Kind: connector.InvalidRequest, Err: err}
@@ -180,6 +185,14 @@ func translate(req connector.Request) ([]byte, error) {
 		return nil, errors.New("glm: at least one message is required")
 	}
 	out := request{Model: req.Model, Stream: true, MaxTokens: req.MaxToken, Temperature: req.Temperature}
+	switch req.Effort {
+	case "", connector.EffortLow, connector.EffortHigh, connector.EffortMax:
+		out.Effort = string(req.Effort)
+	case connector.EffortMedium:
+		out.Effort = string(connector.EffortHigh) // GLM has no level between low and high
+	default:
+		return nil, fmt.Errorf("glm: unknown effort %q", req.Effort)
+	}
 	for i, m := range req.Message {
 		if len(m.ToolCalls) > 0 {
 			return nil, fmt.Errorf("glm: message %d: tool calls are not supported yet", i)
@@ -193,6 +206,12 @@ func translate(req connector.Request) ([]byte, error) {
 	}
 	return json.Marshal(out)
 }
+
+// older matches the models before GLM-5.2, the first with effort levels.
+// See https://docs.z.ai/api-reference/llm/chat-completion
+var older = regexp.MustCompile(`^glm-([1-4](\D|$)|5(\.[01])?([^.\d]|$))`)
+
+func hasEffort(model string) bool { return !older.MatchString(model) }
 
 func finish(reason string, answered bool) (connector.Finish, error) {
 	switch reason {
