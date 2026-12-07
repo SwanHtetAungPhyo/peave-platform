@@ -146,3 +146,21 @@ func TestLimitIsSharedByTheTeamsKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeBodiesAreRejected(t *testing.T) {
+	store := newFakeKeys()
+	key := store.add("acme", 100, nil)
+	h := engine(t, store)
+	for _, path := range []string{"/v1/chat/completions", "/admin/login"} {
+		for size, want := range map[int]int{10: http.StatusBadRequest, maxBodyBytes + 1: http.StatusRequestEntityTooLarge} {
+			r := httptest.NewRequest("POST", path, strings.NewReader(strings.Repeat("a", size)))
+			r.Header.Set("Authorization", "Bearer "+key)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Errorf("%s with %d bytes: got %d, want %d", path, size, w.Code, want)
+			}
+		}
+	}
+}

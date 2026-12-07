@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -15,11 +18,27 @@ import (
 )
 
 const (
-	traceHeader = "X-Trace-Id"
-	traceCtxKey = "trace_id"
-	teamCtxKey  = "team"
-	limitCtxKey = "limit"
+	traceHeader  = "X-Trace-Id"
+	traceCtxKey  = "trace_id"
+	teamCtxKey   = "team"
+	limitCtxKey  = "limit"
+	maxBodyBytes = 2 << 20
 )
+
+func limitBody(c *gin.Context) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes))
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		abortError(c, http.StatusRequestEntityTooLarge, "invalid_request_error", "the request body is larger than 2 MB")
+		return
+	}
+
+	if err != nil {
+		abortError(c, http.StatusBadRequest, "invalid_request_error", "cannot read the request body")
+		return
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	c.Next()
+}
 
 // traceID uses the caller's X-Trace-Id or generates one, writes it back onto
 // the request (so the handler sees it in Params.XTraceId) and the response.

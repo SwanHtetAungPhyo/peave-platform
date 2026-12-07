@@ -28,7 +28,7 @@ func registerAdmin(r *gin.Engine, store db.Querier, rl *limiter.Limiter, limits 
 	if err != nil {
 		return fmt.Errorf("load embedded admin openapi spec: %w", err)
 	}
-	g := r.Group("", traceID(), adminAuth(store), rateLimit(rl, limits), validate(spec))
+	g := r.Group("", traceID(), adminAuth(store), rateLimit(rl, limits), limitBody, validate(spec))
 	adminapi.RegisterHandlers(g, adminapi.NewStrictHandlerWithOptions(&handlers.Admin{DB: store}, nil, adminapi.StrictGinServerOptions{
 		RequestErrorHandlerFunc: func(c *gin.Context, err error) {
 			abortError(c, http.StatusBadRequest, "invalid_request_error", err.Error())

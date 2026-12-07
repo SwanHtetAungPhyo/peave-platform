@@ -39,6 +39,7 @@ func New(h api.StrictServerInterface, rl *limiter.Limiter, limit *limiter.Limits
 		traceID(),
 		auth(store, memCache),
 		rateLimit(rl, *limit),
+		limitBody,
 		validate(spec),
 	)
 
