@@ -1,0 +1,23 @@
+{
+  "$schema": "https://saas-ui.dev/r/schema/components.json",
+  "system": "chakra",
+  "style": "default",
+  "rsc": true,
+  "tsx": true,
+  "installed": [
+    "app-shell",
+    "empty-state",
+    "page",
+    "provider",
+    "sidebar",
+    "toaster"
+  ],
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/lib/utils",
+    "ui": "@/components/ui",
+    "lib": "@/lib",
+    "hooks": "@/hooks",
+    "icons": "@/components/icons"
+  }
+}
