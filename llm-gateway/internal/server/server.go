@@ -47,12 +47,8 @@ func New(h api.StrictServerInterface, rl *limiter.Limiter, limit *limiter.Limits
 		RequestErrorHandlerFunc: func(c *gin.Context, err error) {
 			abortError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		},
-		HandlerErrorFunc: func(c *gin.Context, err error) {
-			abortError(c, http.StatusInternalServerError, "internal_error", err.Error())
-		},
-		ResponseErrorHandlerFunc: func(c *gin.Context, err error) {
-			abortError(c, http.StatusInternalServerError, "internal_error", err.Error())
-		},
+		HandlerErrorFunc:         internalError,
+		ResponseErrorHandlerFunc: internalError,
 	})
 	api.RegisterHandlers(v, strict)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
+	"peave.ai.llm.gateway/internal/api"
 	"peave.ai.llm.gateway/internal/db"
 	"peave.ai.llm.gateway/internal/services/apikey"
 	"peave.ai.llm.gateway/internal/services/limiter"
@@ -162,5 +163,31 @@ func TestLargeBodiesAreRejected(t *testing.T) {
 				t.Errorf("%s with %d bytes: got %d, want %d", path, size, w.Code, want)
 			}
 		}
+	}
+}
+
+type brokenHandler struct{ api.StrictServerInterface }
+
+func (brokenHandler) CreateChatCompletion(context.Context, api.CreateChatCompletionRequestObject) (api.CreateChatCompletionResponseObject, error) {
+	return nil, errors.New("dial 10.0.0.7: secret detail")
+}
+
+func TestUnexpectedErrorsStayPrivate(t *testing.T) {
+	store := newFakeKeys()
+	key := store.add("acme", 100, nil)
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	h, err := New(brokenHandler{}, limiter.New(rdb), &limiter.Limits{}, store, persistence.NewInMemoryStore(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+	r.Header.Set("Authorization", "Bearer "+key)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	body := w.Body.String()
+	if w.Code != http.StatusInternalServerError || strings.Contains(body, "secret") || !strings.Contains(body, `"trace_id":"tr_`) {
+		t.Errorf("got %d: %s", w.Code, body)
 	}
 }

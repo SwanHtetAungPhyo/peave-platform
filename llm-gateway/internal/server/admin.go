@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 
@@ -39,14 +38,13 @@ func registerAdmin(r *gin.Engine, store db.Querier, rl *limiter.Limiter, limits 
 	return nil
 }
 
-// adminError hides unexpected errors, which can contain database details.
+// adminError shows the errors that a caller can fix.
 func adminError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*handlers.StatusError](err); ok {
 		abortError(c, e.Status, e.Type, e.Message)
 		return
 	}
-	log.Printf("admin: %s %s trace=%s: %v", c.Request.Method, c.FullPath(), c.GetString(traceCtxKey), err)
-	abortError(c, http.StatusInternalServerError, "internal_error", "internal error")
+	internalError(c, err)
 }
 
 // adminAuth accepts only the sessions of signed-in admins, and never API keys.

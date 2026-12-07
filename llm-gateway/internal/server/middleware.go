@@ -23,6 +23,8 @@ const (
 	teamCtxKey   = "team"
 	limitCtxKey  = "limit"
 	maxBodyBytes = 2 << 20
+
+	statusClientClosed = 499 // only for the log, as in nginx
 )
 
 func limitBody(c *gin.Context) {
@@ -66,6 +68,17 @@ func abortError(c *gin.Context, status int, errType, msg string) {
 		body.Error.TraceId = &id
 	}
 	c.AbortWithStatusJSON(status, body)
+}
+
+// internalError logs err and hides it from the caller, because it can contain
+// internal details. The trace ID connects the two.
+func internalError(c *gin.Context, err error) {
+	if c.Request.Context().Err() != nil {
+		c.AbortWithStatus(statusClientClosed) // nobody is left to answer
+		return
+	}
+	log.Printf("internal error: %s %s trace=%s: %v", c.Request.Method, c.FullPath(), c.GetString(traceCtxKey), err)
+	abortError(c, http.StatusInternalServerError, "internal_error", "internal error")
 }
 
 // rateLimit uses the limit that auth found for the team, or else limits.

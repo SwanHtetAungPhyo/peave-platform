@@ -3,6 +3,7 @@ package prompt_judge
 import (
 	"context"
 	"iter"
+	"strings"
 	"testing"
 
 	"google.golang.org/adk/v2/model"
@@ -31,6 +32,14 @@ func TestClassify(t *testing.T) {
 		}
 		if got, err := j.Classify(context.Background(), "hi"); err != nil || got != want {
 			t.Errorf("got %+v, %v; want %+v", got, err, want)
+		}
+	}
+}
+
+func TestUnreadableVerdictIsNotQuoted(t *testing.T) {
+	for _, v := range []any{"secret prompt", map[string]any{"malicious": "secret prompt"}} {
+		if _, err := decodeVerdict(v); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%v: got %v", v, err)
 		}
 	}
 }

@@ -153,7 +153,8 @@ func (j *Judge) Classify(ctx context.Context, prompt string) (Verdict, error) {
 	return decodeVerdict(out)
 }
 
-// decodeVerdict accepts the output either as a parsed object or as JSON text.
+// decodeVerdict accepts the output either as a parsed object or as JSON text. Its
+// errors leave out the model's text, which could repeat the prompt.
 func decodeVerdict(v any) (Verdict, error) {
 	var raw []byte
 	switch t := v.(type) {
@@ -170,7 +171,7 @@ func decodeVerdict(v any) (Verdict, error) {
 	}
 	var out Verdict
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return Verdict{}, fmt.Errorf("prompt_judge: decode verdict %q: %w", raw, err)
+		return Verdict{}, errors.New("prompt_judge: verdict is not valid JSON or has a wrong field")
 	}
 	return out, nil
 }
