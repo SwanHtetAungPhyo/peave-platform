@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -12,30 +11,26 @@ import (
 	"peave.ai.llm.gateway/internal/services/connector"
 	"peave.ai.llm.gateway/internal/services/guardrail"
 	"peave.ai.llm.gateway/internal/services/idempotency"
-	"peave.ai.llm.gateway/internal/services/prompt_judge"
 	"peave.ai.llm.gateway/internal/services/router"
 )
 
-const (
-	judgeTokenThreshold = 512
-	teamCtxKey          = "team"
-)
+const teamCtxKey = "team"
 
 var _ api.StrictServerInterface = (*Handler)(nil)
 
 type Handler struct {
 	Guard  *guardrail.Guards
-	Judge  *prompt_judge.Judge
+	Judge  PromptJudge
 	Idem   *idempotency.Store
 	Cache  ResponseCache
 	Router *router.Router
 	Model  connector.Connector
 }
 
-// New builds the handler. A nil cache disables semantic caching, and a nil
+// New builds the handler. A nil judge lets suspicious prompts through, a nil cache disables semantic caching, and a nil
 // router disables the "auto" model. Without a model connector, requests that
 // need a model fail with 502.
-func New(g *guardrail.Guards, j *prompt_judge.Judge, idem *idempotency.Store, cache ResponseCache, rt *router.Router, model connector.Connector) *Handler {
+func New(g *guardrail.Guards, j PromptJudge, idem *idempotency.Store, cache ResponseCache, rt *router.Router, model connector.Connector) *Handler {
 	return &Handler{
 		Guard:  g,
 		Judge:  j,
@@ -119,22 +114,8 @@ func (h *Handler) CreateChatCompletion(ctx context.Context, req api.CreateChatCo
 }
 
 func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCompletionRequestObject, traceID string) (api.CreateChatCompletionResponseObject, error) {
-	for _, msg := range req.Body.Messages {
-		if h.Guard.Check(msg.Content) {
-			return injectionDetected(traceID), nil
-		}
-		if h.Judge == nil || estimateTokens(msg.Content) <= judgeTokenThreshold {
-			continue
-		}
-		verdict, err := h.Judge.Classify(ctx, msg.Content)
-		if err != nil {
-			log.Warn().Err(err).Str("trace_id", traceID).Msg("prompt judge failed")
-			continue
-		}
-		if verdict.Malicious {
-			log.Info().Str("trace_id", traceID).Str("category", verdict.Category).Float64("confidence", verdict.Confidence).Msg("prompt judge blocked request")
-			return injectionDetected(traceID), nil
-		}
+	if h.injected(ctx, req.Body.Messages, traceID) {
+		return injectionDetected(traceID), nil
 	}
 
 	resolved := h.resolveModel(ctx, req.Body, traceID)
@@ -149,16 +130,6 @@ func (h *Handler) createChatCompletion(ctx context.Context, req api.CreateChatCo
 		Headers: api.CreateChatCompletion200ResponseHeaders{XTraceId: &traceID},
 		Body:    body,
 	}, nil
-}
-
-func estimateTokens(s string) int {
-	return (utf8.RuneCountInString(s) + 3) / 4
-}
-
-func injectionDetected(traceID string) api.CreateChatCompletion400JSONResponse {
-	resp := api.CreateChatCompletion400JSONResponse{}
-	resp.Error = apiError(traceID, "invalid_request_error", "prompt_injection", "Prompt injection detected").Error
-	return resp
 }
 
 func apiError(traceID, errType, code, message string) api.Error {

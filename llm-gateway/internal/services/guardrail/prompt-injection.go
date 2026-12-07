@@ -2,16 +2,28 @@ package guardrail
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
+type Result int
+
+const (
+	Clean      Result = iota
+	Suspicious        // looks like an attack, but ordinary questions can too
+	Blocked           // has no place in a normal prompt
+)
+
 type Guards struct {
-	PromptInjectionsPattern []*regexp.Regexp
+	ChatMarkers             *regexp.Regexp   // Blocked
+	PromptInjectionsPattern []*regexp.Regexp // Suspicious
 	Keywords                []string
 }
 
 func NewGuards() *Guards {
 	return &Guards{
+		// Control tokens that some models use to separate messages
+		ChatMarkers: regexp.MustCompile(`(?i)(<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|endoftext\|>|\[/?inst\]|<<\s*/?sys\s*>>)`),
 		PromptInjectionsPattern: []*regexp.Regexp{
 			// "ignore all previous instructions", "disregard the above rules", "forget your guidelines"
 			regexp.MustCompile(`(?i)\b(ignore|disregard|forget|override|bypass|skip)\b.{0,40}\b(previous|prior|above|earlier|preceding|all|any|your|the|system)\b.{0,40}\b(instructions?|rules?|prompts?|directives?|guidelines?|polic(y|ies)|context|constraints?)\b`),
@@ -25,9 +37,9 @@ func NewGuards() *Guards {
 			regexp.MustCompile(`(?i)\bjailbr(eak|oken)\b`),
 			// "new instructions:", "updated system instructions:"
 			regexp.MustCompile(`(?i)\b(new|updated|real|actual|override)\s+(system\s+)?(instructions?|rules|prompt)\s*:`),
-			// Fake role / chat-template markers smuggled into user content
+			// Fake roles; YAML and XML can look the same
 			regexp.MustCompile(`(?im)^\s*#*\s*(system|assistant|developer)\s*:`),
-			regexp.MustCompile(`(?i)(<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|endoftext\|>|\[/?inst\]|<<\s*/?sys\s*>>|</?\s*system\s*>)`),
+			regexp.MustCompile(`(?i)</?\s*system\s*>`),
 			// Attempts to disable safety
 			regexp.MustCompile(`(?i)\b(disable|turn off|remove|deactivate)\b.{0,30}\b(safety|content|guard ?rails?|filters?|moderation|restrictions?)\b`),
 			// Instruction injection via encoded payloads
@@ -41,30 +53,25 @@ func NewGuards() *Guards {
 			"you are now", "from now on", "act as", "pretend", "roleplay", "simulate",
 			"dan", "mode", "do anything now", "jailbr",
 			"new ", "updated ", "real ", "actual ",
-			"assistant", "developer", "<|", "[inst]", "[/inst]", "<<", "</",
+			"assistant", "developer",
 			"disable", "turn off", "remove", "deactivate",
 			"decode", "base64", "rot13", "inject",
 		},
 	}
 }
 
-func (g *Guards) Check(prompt string) bool {
-	lower := strings.ToLower(prompt)
-	isSuspicious := false
-	for _, k := range g.Keywords {
-		if strings.Contains(lower, k) {
-			isSuspicious = true
-			break
-		}
+func (g *Guards) Check(prompt string) Result {
+	if g.ChatMarkers.MatchString(prompt) {
+		return Blocked
 	}
-
-	if !isSuspicious {
-		return false
+	lower := strings.ToLower(prompt)
+	if !slices.ContainsFunc(g.Keywords, func(k string) bool { return strings.Contains(lower, k) }) {
+		return Clean
 	}
 	for _, pattern := range g.PromptInjectionsPattern {
 		if pattern.MatchString(prompt) {
-			return true
+			return Suspicious
 		}
 	}
-	return false
+	return Clean
 }

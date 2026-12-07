@@ -167,10 +167,11 @@ func newConnector(ctx context.Context) connector.Connector {
 	return providers
 }
 
-func newJudge(ctx context.Context) *prompt_judge.Judge {
+// newJudge returns nil without an API key. Suspicious prompts then pass.
+func newJudge(ctx context.Context) handlers.PromptJudge {
 	apiKey := envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
 	if apiKey == "" {
-		log.Printf("prompt judge disabled: GEMINI_API_KEY not set")
+		log.Printf("prompt judge disabled, suspicious prompts pass: GEMINI_API_KEY not set")
 		return nil
 	}
 	llm, err := gemini.NewModel(ctx, envOr("JUDGE_MODEL", "gemini-2.5-flash"), &genai.ClientConfig{
