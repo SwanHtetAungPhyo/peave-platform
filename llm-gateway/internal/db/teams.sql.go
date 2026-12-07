@@ -9,15 +9,6 @@ import (
 	"context"
 )
 
-const createTeamIfMissing = `-- name: CreateTeamIfMissing :exec
-INSERT INTO teams (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING
-`
-
-func (q *Queries) CreateTeamIfMissing(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, createTeamIfMissing, id)
-	return err
-}
-
 const deleteTeam = `-- name: DeleteTeam :execrows
 WITH revoked AS (
     DELETE FROM api_keys WHERE team_id = $1 AND revoked_at IS NOT NULL

@@ -1,5 +1,5 @@
 -- name: CreateAPIKey :one
-INSERT INTO api_keys (id, team_id, name, scope, secret_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+INSERT INTO api_keys (id, team_id, name, secret_hash, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING *;
 
 -- name: GetAPIKey :one
 SELECT * FROM api_keys WHERE id = $1;

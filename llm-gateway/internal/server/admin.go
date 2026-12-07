@@ -13,8 +13,13 @@ import (
 	"peave.ai.llm.gateway/internal/adminapi"
 	"peave.ai.llm.gateway/internal/db"
 	"peave.ai.llm.gateway/internal/handlers"
-	"peave.ai.llm.gateway/internal/services/apikey"
+	"peave.ai.llm.gateway/internal/services/adminsession"
 	"peave.ai.llm.gateway/internal/services/limiter"
+)
+
+const (
+	loginPath       = "/admin/login"
+	loginsPerMinute = 30
 )
 
 // registerAdmin adds the /admin routes. A nil store turns them off.
@@ -44,41 +49,35 @@ func adminError(c *gin.Context, err error) {
 	abortError(c, http.StatusInternalServerError, "internal_error", "internal error")
 }
 
-// adminAuth accepts only stored, live keys with the admin scope.
+// adminAuth accepts only the sessions of signed-in admins, and never API keys.
+// Postgres is read every time, so signing out works at once.
 func adminAuth(store db.Querier) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if store == nil {
 			abortError(c, http.StatusServiceUnavailable, "unavailable", "admin endpoints need a database")
 			return
 		}
-		unauthorized := func() {
-			abortError(c, http.StatusUnauthorized, "authentication_error", "missing or invalid gateway key")
-		}
-		token, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-		id, secret, ok := apikey.Parse(token)
-		if !ok {
-			unauthorized()
+		if c.FullPath() == loginPath {
+			// One limit for all sign-ins slows down password guessing, and bounds
+			// the time spent on hashing.
+			c.Set(teamCtxKey, "login:admin")
+			c.Set(limitCtxKey, limiter.Limit{Capacity: loginsPerMinute, PerSec: loginsPerMinute / 60.0})
+			c.Next()
 			return
 		}
-		ctx := c.Request.Context()
-		key, err := store.GetAPIKey(ctx, id)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		token, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		hash := adminsession.Hash(token)
+		userID, err := store.GetAdminSessionUser(c.Request.Context(), hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			abortError(c, http.StatusUnauthorized, "authentication_error", "sign in as an admin first")
+			return
+		}
+		if err != nil {
 			adminError(c, err)
 			return
 		}
-		if err != nil || !apikey.Usable(key, secret) {
-			unauthorized()
-			return
-		}
-		if key.Scope != string(adminapi.Admin) {
-			abortError(c, http.StatusForbidden, "permission_error", "this needs a key with the admin scope")
-			return
-		}
-		if err := store.TouchAPIKey(ctx, id); err != nil {
-			log.Printf("admin: cannot record key use: %v", err)
-		}
-		// Each admin key has its own rate limit, apart from its team's chat limit.
-		c.Set(teamCtxKey, "admin:"+id)
+		c.Request = c.Request.WithContext(adminsession.With(c.Request.Context(), userID, hash))
+		c.Set(teamCtxKey, "admin:"+userID)
 		c.Next()
 	}
 }

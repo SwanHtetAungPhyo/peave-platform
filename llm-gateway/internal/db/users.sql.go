@@ -10,23 +10,30 @@ import (
 )
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, name, is_admin) VALUES ($1, $2, $3) RETURNING id, name, is_admin, created_at
+INSERT INTO users (id, name, is_admin, password_hash) VALUES ($1, $2, $3, $4) RETURNING id, name, is_admin, created_at, password_hash
 `
 
 type CreateUserParams struct {
-	ID      string
-	Name    string
-	IsAdmin bool
+	ID           string
+	Name         string
+	IsAdmin      bool
+	PasswordHash *string
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.ID, arg.Name, arg.IsAdmin)
+	row := q.db.QueryRow(ctx, createUser,
+		arg.ID,
+		arg.Name,
+		arg.IsAdmin,
+		arg.PasswordHash,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.IsAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -44,7 +51,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, name, is_admin, created_at FROM users WHERE id = $1
+SELECT id, name, is_admin, created_at, password_hash FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
@@ -55,12 +62,13 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 		&i.Name,
 		&i.IsAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, name, is_admin, created_at FROM users WHERE id > $1 ORDER BY id LIMIT $2
+SELECT id, name, is_admin, created_at, password_hash FROM users WHERE id > $1 ORDER BY id LIMIT $2
 `
 
 type ListUsersParams struct {
@@ -82,6 +90,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.Name,
 			&i.IsAdmin,
 			&i.CreatedAt,
+			&i.PasswordHash,
 		); err != nil {
 			return nil, err
 		}
@@ -93,24 +102,58 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 	return items, nil
 }
 
+const putAdmin = `-- name: PutAdmin :exec
+WITH ended AS (
+    DELETE FROM admin_sessions WHERE user_id = $1
+)
+INSERT INTO users (id, name, is_admin, password_hash) VALUES ($1, $2, true, $3)
+ON CONFLICT (id) DO UPDATE SET is_admin = true, password_hash = excluded.password_hash
+`
+
+type PutAdminParams struct {
+	ID           string
+	Name         string
+	PasswordHash *string
+}
+
+// Creates an admin, or makes an existing user one and replaces the password.
+func (q *Queries) PutAdmin(ctx context.Context, arg PutAdminParams) error {
+	_, err := q.db.Exec(ctx, putAdmin, arg.ID, arg.Name, arg.PasswordHash)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :one
-UPDATE users SET name = $2, is_admin = $3 WHERE id = $1 RETURNING id, name, is_admin, created_at
+WITH ended AS (
+    DELETE FROM admin_sessions
+    WHERE user_id = $4 AND ($3::text IS NOT NULL OR NOT $2::boolean)
+)
+UPDATE users SET name = $1, is_admin = $2, password_hash = coalesce($3, password_hash)
+WHERE users.id = $4 RETURNING id, name, is_admin, created_at, password_hash
 `
 
 type UpdateUserParams struct {
-	ID      string
-	Name    string
-	IsAdmin bool
+	Name         string
+	IsAdmin      bool
+	PasswordHash *string
+	ID           string
 }
 
+// Keeps the password if password_hash is NULL. A new password, or losing admin
+// access, ends the user's sessions.
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUser, arg.ID, arg.Name, arg.IsAdmin)
+	row := q.db.QueryRow(ctx, updateUser,
+		arg.Name,
+		arg.IsAdmin,
+		arg.PasswordHash,
+		arg.ID,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.IsAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }

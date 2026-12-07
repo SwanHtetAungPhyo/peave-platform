@@ -11,14 +11,13 @@ import (
 )
 
 const createAPIKey = `-- name: CreateAPIKey :one
-INSERT INTO api_keys (id, team_id, name, scope, secret_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, team_id, name, scope, secret_hash, created_at, expires_at, last_used_at, revoked_at
+INSERT INTO api_keys (id, team_id, name, secret_hash, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id, team_id, name, secret_hash, created_at, expires_at, last_used_at, revoked_at
 `
 
 type CreateAPIKeyParams struct {
 	ID         string
 	TeamID     string
 	Name       string
-	Scope      string
 	SecretHash []byte
 	ExpiresAt  *time.Time
 }
@@ -28,7 +27,6 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		arg.ID,
 		arg.TeamID,
 		arg.Name,
-		arg.Scope,
 		arg.SecretHash,
 		arg.ExpiresAt,
 	)
@@ -37,7 +35,6 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		&i.ID,
 		&i.TeamID,
 		&i.Name,
-		&i.Scope,
 		&i.SecretHash,
 		&i.CreatedAt,
 		&i.ExpiresAt,
@@ -48,7 +45,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 }
 
 const getAPIKey = `-- name: GetAPIKey :one
-SELECT id, team_id, name, scope, secret_hash, created_at, expires_at, last_used_at, revoked_at FROM api_keys WHERE id = $1
+SELECT id, team_id, name, secret_hash, created_at, expires_at, last_used_at, revoked_at FROM api_keys WHERE id = $1
 `
 
 func (q *Queries) GetAPIKey(ctx context.Context, id string) (ApiKey, error) {
@@ -58,7 +55,6 @@ func (q *Queries) GetAPIKey(ctx context.Context, id string) (ApiKey, error) {
 		&i.ID,
 		&i.TeamID,
 		&i.Name,
-		&i.Scope,
 		&i.SecretHash,
 		&i.CreatedAt,
 		&i.ExpiresAt,
@@ -69,7 +65,7 @@ func (q *Queries) GetAPIKey(ctx context.Context, id string) (ApiKey, error) {
 }
 
 const getAPIKeyWithTeam = `-- name: GetAPIKeyWithTeam :one
-SELECT api_keys.id, api_keys.team_id, api_keys.name, api_keys.scope, api_keys.secret_hash, api_keys.created_at, api_keys.expires_at, api_keys.last_used_at, api_keys.revoked_at, teams.requests_per_minute
+SELECT api_keys.id, api_keys.team_id, api_keys.name, api_keys.secret_hash, api_keys.created_at, api_keys.expires_at, api_keys.last_used_at, api_keys.revoked_at, teams.requests_per_minute
 FROM api_keys JOIN teams ON teams.id = api_keys.team_id
 WHERE api_keys.id = $1
 `
@@ -86,7 +82,6 @@ func (q *Queries) GetAPIKeyWithTeam(ctx context.Context, id string) (GetAPIKeyWi
 		&i.ApiKey.ID,
 		&i.ApiKey.TeamID,
 		&i.ApiKey.Name,
-		&i.ApiKey.Scope,
 		&i.ApiKey.SecretHash,
 		&i.ApiKey.CreatedAt,
 		&i.ApiKey.ExpiresAt,
@@ -98,7 +93,7 @@ func (q *Queries) GetAPIKeyWithTeam(ctx context.Context, id string) (GetAPIKeyWi
 }
 
 const listAPIKeys = `-- name: ListAPIKeys :many
-SELECT id, team_id, name, scope, secret_hash, created_at, expires_at, last_used_at, revoked_at FROM api_keys
+SELECT id, team_id, name, secret_hash, created_at, expires_at, last_used_at, revoked_at FROM api_keys
 WHERE id > $1 AND ($2::text IS NULL OR team_id = $2)
 ORDER BY id LIMIT $3
 `
@@ -122,7 +117,6 @@ func (q *Queries) ListAPIKeys(ctx context.Context, arg ListAPIKeysParams) ([]Api
 			&i.ID,
 			&i.TeamID,
 			&i.Name,
-			&i.Scope,
 			&i.SecretHash,
 			&i.CreatedAt,
 			&i.ExpiresAt,
@@ -162,7 +156,7 @@ func (q *Queries) TouchAPIKey(ctx context.Context, id string) error {
 }
 
 const updateAPIKey = `-- name: UpdateAPIKey :one
-UPDATE api_keys SET name = $2, expires_at = $3 WHERE id = $1 RETURNING id, team_id, name, scope, secret_hash, created_at, expires_at, last_used_at, revoked_at
+UPDATE api_keys SET name = $2, expires_at = $3 WHERE id = $1 RETURNING id, team_id, name, secret_hash, created_at, expires_at, last_used_at, revoked_at
 `
 
 type UpdateAPIKeyParams struct {
@@ -178,7 +172,6 @@ func (q *Queries) UpdateAPIKey(ctx context.Context, arg UpdateAPIKeyParams) (Api
 		&i.ID,
 		&i.TeamID,
 		&i.Name,
-		&i.Scope,
 		&i.SecretHash,
 		&i.CreatedAt,
 		&i.ExpiresAt,

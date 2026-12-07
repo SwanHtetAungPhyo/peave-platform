@@ -12,6 +12,7 @@ import (
 
 	"peave.ai.llm.gateway/internal/adminapi"
 	"peave.ai.llm.gateway/internal/db"
+	"peave.ai.llm.gateway/internal/services/adminsession"
 	"peave.ai.llm.gateway/internal/services/apikey"
 )
 
@@ -21,13 +22,14 @@ const (
 
 	// Postgres error codes.
 	foreignKeyViolation = "23503"
+	uniqueViolation     = "23505"
 	invalidText         = "22021" // such as a NUL character
 )
 
 var _ adminapi.StrictServerInterface = (*Admin)(nil)
 
-// Admin manages users, teams, team members and gateway keys. The server lets
-// only admin keys reach it.
+// Admin manages users, teams, team members and gateway keys. Except for
+// AdminLogin, the server lets only signed-in admins reach it.
 type Admin struct {
 	DB db.Querier
 }
@@ -43,6 +45,10 @@ func (e *StatusError) Error() string { return e.Message }
 
 func notFound(what string) error {
 	return &StatusError{http.StatusNotFound, "not_found", what + " not found"}
+}
+
+func conflict(message string) error {
+	return &StatusError{http.StatusConflict, "conflict", message}
 }
 
 // dbError translates the database errors a caller can cause. missing names what
@@ -102,11 +108,23 @@ func valueOr[T any](p *T, def T) T {
 // Users
 
 func (a *Admin) CreateUser(ctx context.Context, req adminapi.CreateUserRequestObject) (adminapi.CreateUserResponseObject, error) {
+	isAdmin := valueOr(req.Body.IsAdmin, false)
+	if isAdmin && req.Body.Password == nil {
+		return nil, errAdminPassword
+	}
+	hash, err := hashPassword(req.Body.Password)
+	if err != nil {
+		return nil, err
+	}
 	u, err := a.DB.CreateUser(ctx, db.CreateUserParams{
-		ID:      "usr_" + rand.Text(),
-		Name:    req.Body.Name,
-		IsAdmin: valueOr(req.Body.IsAdmin, false),
+		ID:           valueOr(req.Body.Id, "usr_"+rand.Text()),
+		Name:         req.Body.Name,
+		IsAdmin:      isAdmin,
+		PasswordHash: hash,
 	})
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == uniqueViolation {
+		return nil, conflict("a user with this ID already exists")
+	}
 	if err != nil {
 		return nil, dbError(err, "user")
 	}
@@ -132,11 +150,24 @@ func (a *Admin) ListUsers(ctx context.Context, req adminapi.ListUsersRequestObje
 }
 
 func (a *Admin) UpdateUser(ctx context.Context, req adminapi.UpdateUserRequestObject) (adminapi.UpdateUserResponseObject, error) {
-	u, err := a.DB.UpdateUser(ctx, db.UpdateUserParams{
-		ID:      req.UserId,
-		Name:    req.Body.Name,
-		IsAdmin: valueOr(req.Body.IsAdmin, false),
-	})
+	isAdmin := valueOr(req.Body.IsAdmin, false)
+	if !isAdmin && req.UserId == adminsession.UserID(ctx) {
+		return nil, conflict("you cannot remove your own admin access")
+	}
+	if isAdmin && req.Body.Password == nil {
+		u, err := a.DB.GetUser(ctx, req.UserId)
+		if err != nil {
+			return nil, dbError(err, "user")
+		}
+		if u.PasswordHash == nil {
+			return nil, errAdminPassword
+		}
+	}
+	hash, err := hashPassword(req.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	u, err := a.DB.UpdateUser(ctx, db.UpdateUserParams{ID: req.UserId, Name: req.Body.Name, IsAdmin: isAdmin, PasswordHash: hash})
 	if err != nil {
 		return nil, dbError(err, "user")
 	}
@@ -144,6 +175,9 @@ func (a *Admin) UpdateUser(ctx context.Context, req adminapi.UpdateUserRequestOb
 }
 
 func (a *Admin) DeleteUser(ctx context.Context, req adminapi.DeleteUserRequestObject) (adminapi.DeleteUserResponseObject, error) {
+	if req.UserId == adminsession.UserID(ctx) {
+		return nil, conflict("you cannot delete yourself")
+	}
 	rows, err := a.DB.DeleteUser(ctx, req.UserId)
 	if err := deleted(rows, err, "user"); err != nil {
 		return nil, err
@@ -191,7 +225,7 @@ func (a *Admin) ListTeams(ctx context.Context, req adminapi.ListTeamsRequestObje
 func (a *Admin) DeleteTeam(ctx context.Context, req adminapi.DeleteTeamRequestObject) (adminapi.DeleteTeamResponseObject, error) {
 	rows, err := a.DB.DeleteTeam(ctx, req.TeamId)
 	if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == foreignKeyViolation {
-		return nil, &StatusError{http.StatusConflict, "conflict", "revoke the team's keys before deleting it"}
+		return nil, conflict("revoke the team's keys before deleting it")
 	}
 	if err := deleted(rows, err, "team"); err != nil {
 		return nil, err
@@ -274,7 +308,6 @@ func (a *Admin) CreateKey(ctx context.Context, req adminapi.CreateKeyRequestObje
 		ID:         id,
 		TeamID:     req.Body.TeamId,
 		Name:       req.Body.Name,
-		Scope:      string(req.Body.Scope),
 		SecretHash: hash,
 		ExpiresAt:  req.Body.ExpiresAt,
 	})
@@ -323,7 +356,6 @@ func apiKey(k db.ApiKey) adminapi.GatewayKey {
 		Id:         k.ID,
 		TeamId:     k.TeamID,
 		Name:       k.Name,
-		Scope:      adminapi.KeyScope(k.Scope),
 		CreatedAt:  k.CreatedAt,
 		ExpiresAt:  k.ExpiresAt,
 		LastUsedAt: k.LastUsedAt,

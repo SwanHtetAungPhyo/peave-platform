@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 
 	"peave.ai.llm.gateway/internal/db"
 	"peave.ai.llm.gateway/internal/handlers"
+	"peave.ai.llm.gateway/internal/services/adminsession"
 	"peave.ai.llm.gateway/internal/services/apikey"
 	"peave.ai.llm.gateway/internal/services/limiter"
 )
@@ -57,11 +59,21 @@ func testStore(t *testing.T) (*db.Queries, *pgxpool.Pool) {
 		_, _ = pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+name+" CASCADE")
 		pool.Close()
 	})
-	ddl, err := os.ReadFile("../../db/schema/schema.sql")
-	if err != nil {
-		t.Fatal(err)
+	files, err := filepath.Glob("../../db/schema/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no schema files", err)
 	}
-	for _, sql := range []string{"CREATE SCHEMA " + name, string(ddl)} {
+	statements := []string{"CREATE SCHEMA " + name}
+	for range 2 { // make migrate runs them again after each change
+		for _, f := range files {
+			ddl, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			statements = append(statements, string(ddl))
+		}
+	}
+	for _, sql := range statements {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
@@ -84,18 +96,15 @@ func TestAdminCRUD(t *testing.T) {
 	h := engine(t, store)
 	ctx := context.Background()
 
-	if err := store.CreateTeamIfMissing(ctx, "platform"); err != nil {
+	const password = "correct horse battery"
+	hash, err := adminsession.HashPassword(password)
+	if err != nil {
 		t.Fatal(err)
 	}
-	newKey := func(scope string) (string, string) {
-		key, id, hash := apikey.New()
-		if _, err := store.CreateAPIKey(ctx, db.CreateAPIKeyParams{ID: id, TeamID: "platform", Name: scope, Scope: scope, SecretHash: hash}); err != nil {
-			t.Fatal(err)
-		}
-		return key, id
+	if err := store.PutAdmin(ctx, db.PutAdminParams{ID: "root", Name: "Root", PasswordHash: &hash}); err != nil {
+		t.Fatal(err)
 	}
-	admin, adminID := newKey("admin")
-	inference, _ := newKey("inference")
+	var admin string
 
 	callAs := func(key string, want int, method, path, body string) map[string]any {
 		t.Helper()
@@ -109,7 +118,7 @@ func TestAdminCRUD(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, want, w.Body)
 		}
-		if strings.Contains(w.Body.String(), "SQLSTATE") || strings.Contains(w.Body.String(), "secret_hash") {
+		if strings.Contains(w.Body.String(), "SQLSTATE") || strings.Contains(w.Body.String(), "_hash") || strings.Contains(w.Body.String(), "$2a$") {
 			t.Fatalf("%s %s leaks database details: %s", method, path, w.Body)
 		}
 		var out map[string]any
@@ -125,22 +134,62 @@ func TestAdminCRUD(t *testing.T) {
 		return callAs(admin, want, method, path, body)
 	}
 
-	// Access
-	callAs("gk_dev", 401, "GET", "/admin/users", "")
-	callAs("gk_"+adminID+"_"+strings.Repeat("A", 26), 401, "GET", "/admin/users", "")
-	callAs(inference, 403, "GET", "/admin/users", "")
-
-	// The chat lookup joins the team's limit.
-	if row, err := store.GetAPIKeyWithTeam(ctx, adminID); err != nil || row.ApiKey.TeamID != "platform" || row.RequestsPerMinute != 60 {
-		t.Errorf("got %+v, %v", row, err)
+	login := func(want int, id, password string) string {
+		t.Helper()
+		token, _ := callAs("", want, "POST", "/admin/login", fmt.Sprintf(`{"id":%q,"password":%q}`, id, password))["token"].(string)
+		return token
 	}
+
+	// Access
+	callAs("", 401, "GET", "/admin/users", "")
+	login(401, "root", "wrong password")
+	login(401, "nobody", password)
+	admin = login(200, "root", password)
+
+	// Sign-in
+	const userPassword = "a long enough one"
+	call(400, "POST", "/admin/users", `{"id":"eve","name":"Eve","is_admin":true}`)
+	call(400, "POST", "/admin/users", `{"id":"eve","name":"Eve","password":"short"}`)
+	call(400, "POST", "/admin/users", `{"id":"eve","name":"Eve","password":"`+strings.Repeat("é", 40)+`"}`)
+	call(400, "POST", "/admin/users", `{"id":"Eve/1","name":"Eve"}`)
+	call(201, "POST", "/admin/users", `{"id":"eve","name":"Eve","password":"`+userPassword+`"}`)
+	call(409, "POST", "/admin/users", `{"id":"eve","name":"Eve"}`)
+	login(401, "eve", userPassword) // not an admin
+	call(200, "PUT", "/admin/users/eve", `{"name":"Eve","is_admin":true}`)
+	eve := login(200, "eve", userPassword)
+	call(200, "PUT", "/admin/users/eve", `{"name":"Eva","is_admin":true}`) // keeps the password and session
+	callAs(eve, 200, "GET", "/admin/users", "")
+	call(200, "PUT", "/admin/users/eve", `{"name":"Eva","is_admin":true,"password":"another long one"}`)
+	callAs(eve, 401, "GET", "/admin/users", "")
+	login(401, "eve", userPassword)
+	eve = login(200, "eve", "another long one")
+	other := login(200, "eve", "another long one")
+	callAs(eve, 204, "POST", "/admin/logout", "")
+	callAs(eve, 401, "GET", "/admin/users", "")
+	callAs(other, 200, "GET", "/admin/users", "")
+	call(200, "PUT", "/admin/users/eve", `{"name":"Eva"}`)
+	call(200, "PUT", "/admin/users/eve", `{"name":"Eva","is_admin":true}`)
+	callAs(other, 401, "GET", "/admin/users", "") // losing access ended it for good
+	eve = login(200, "eve", "another long one")
+	if _, err := pool.Exec(ctx, "UPDATE admin_sessions SET expires_at = now() WHERE user_id = 'eve'"); err != nil {
+		t.Fatal(err)
+	}
+	callAs(eve, 401, "GET", "/admin/users", "")
+	eve = login(200, "eve", "another long one")
+	call(204, "DELETE", "/admin/users/eve", "")
+	callAs(eve, 401, "GET", "/admin/users", "")
+
+	// Nobody can lock themselves out.
+	call(409, "PUT", "/admin/users/root", `{"name":"Root"}`)
+	call(409, "DELETE", "/admin/users/root", "")
 
 	// Users
 	ann := call(201, "POST", "/admin/users", `{"name":"Ann"}`)["id"].(string)
-	bob := call(201, "POST", "/admin/users", `{"name":"Bob","is_admin":true}`)["id"].(string)
+	bob := call(201, "POST", "/admin/users", `{"name":"Bob"}`)["id"].(string)
+	call(400, "PUT", "/admin/users/"+ann, `{"name":"Anna","is_admin":true}`) // has no password
 	call(400, "POST", "/admin/users", `{"name":""}`)
 	call(400, "POST", "/admin/users", `{"name":"a\u0000b"}`)
-	if u := call(200, "PUT", "/admin/users/"+ann, `{"name":"Anna","is_admin":true}`); u["name"] != "Anna" || u["is_admin"] != true {
+	if u := call(200, "PUT", "/admin/users/"+ann, `{"name":"Anna","is_admin":true,"password":"`+userPassword+`"}`); u["name"] != "Anna" || u["is_admin"] != true {
 		t.Errorf("got %v", u)
 	}
 	if u := call(200, "GET", "/admin/users/"+ann, ""); u["name"] != "Anna" {
@@ -151,14 +200,14 @@ func TestAdminCRUD(t *testing.T) {
 
 	// Paging visits every user once.
 	first := call(200, "GET", "/admin/users?limit=1", "")
-	second := call(200, "GET", "/admin/users?limit=1&cursor="+first["next_cursor"].(string), "")
+	second := call(200, "GET", "/admin/users?limit=2&cursor="+first["next_cursor"].(string), "")
 	seen := map[any]bool{}
 	for _, p := range []map[string]any{first, second} {
 		for _, u := range p["data"].([]any) {
 			seen[u.(map[string]any)["id"]] = true
 		}
 	}
-	if len(seen) != 2 || second["next_cursor"] != nil {
+	if len(seen) != 3 || second["next_cursor"] != nil {
 		t.Errorf("seen %v, last page %v", seen, second)
 	}
 
@@ -173,7 +222,7 @@ func TestAdminCRUD(t *testing.T) {
 		t.Errorf("an empty list must stay different from no list: %v", settings)
 	}
 	call(400, "PUT", "/admin/teams/Bad_ID", `{"name":"x"}`)
-	if l := call(200, "GET", "/admin/teams", "")["data"].([]any); len(l) != 2 {
+	if l := call(200, "GET", "/admin/teams", "")["data"].([]any); len(l) != 1 {
 		t.Errorf("got %v", l)
 	}
 
@@ -197,13 +246,27 @@ func TestAdminCRUD(t *testing.T) {
 	call(204, "DELETE", member, "")
 	call(404, "DELETE", member, "")
 
-	// Keys
-	call(404, "POST", "/admin/keys", `{"team_id":"none","name":"k","scope":"admin"}`)
-	call(400, "POST", "/admin/keys", `{"team_id":"acme","name":"k","scope":"root"}`)
-	call(400, "POST", "/admin/keys", `{"team_id":"acme","name":"k","scope":"admin","expires_at":"2020-01-01T00:00:00Z"}`)
-	created := call(201, "POST", "/admin/keys", `{"team_id":"acme","name":"k","scope":"admin"}`)
-	secret, keyPath := created["secret"].(string), "/admin/keys/"+created["key"].(map[string]any)["id"].(string)
-	callAs(secret, 200, "GET", "/admin/users", "")
+	// Keys only call models.
+	call(404, "POST", "/admin/keys", `{"team_id":"none","name":"k"}`)
+	call(400, "POST", "/admin/keys", `{"team_id":"acme","name":"k","scope":"admin"}`)
+	call(400, "POST", "/admin/keys", `{"team_id":"acme","name":"k","expires_at":"2020-01-01T00:00:00Z"}`)
+	created := call(201, "POST", "/admin/keys", `{"team_id":"acme","name":"k"}`)
+	secret, keyID := created["secret"].(string), created["key"].(map[string]any)["id"].(string)
+	keyPath := "/admin/keys/" + keyID
+	callAs(secret, 401, "GET", "/admin/users", "")
+	callAs(admin, 401, "POST", "/v1/chat/completions", `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`)
+	usable := func(want bool) {
+		t.Helper()
+		_, s, _ := apikey.Parse(secret)
+		row, err := store.GetAPIKeyWithTeam(ctx, keyID) // the chat lookup joins the team's limit
+		if err != nil || row.ApiKey.TeamID != "acme" || row.RequestsPerMinute != 5 || apikey.Usable(row.ApiKey, s) != want {
+			t.Errorf("want usable %v, got %+v, %v", want, row, err)
+		}
+	}
+	usable(true)
+	if err := store.TouchAPIKey(ctx, keyID); err != nil {
+		t.Fatal(err)
+	}
 	if k := call(200, "GET", keyPath, ""); k["last_used_at"] == nil || k["secret"] != nil {
 		t.Errorf("got %v", k)
 	}
@@ -211,28 +274,42 @@ func TestAdminCRUD(t *testing.T) {
 		t.Errorf("got %v", l)
 	}
 	call(200, "PUT", keyPath, `{"name":"renamed","expires_at":"2020-01-01T00:00:00Z"}`)
-	callAs(secret, 401, "GET", "/admin/users", "")
+	usable(false)
 	if k := call(200, "PUT", keyPath, `{"name":"renamed"}`); k["expires_at"] != nil || k["name"] != "renamed" {
 		t.Errorf("got %v", k)
 	}
-	callAs(secret, 200, "GET", "/admin/users", "")
+	usable(true)
 
 	// A team with a live key cannot be deleted.
 	call(409, "DELETE", "/admin/teams/acme", "")
 	call(204, "DELETE", keyPath, "")
 	call(204, "DELETE", keyPath, "")
-	callAs(secret, 401, "GET", "/admin/users", "")
+	usable(false)
 	call(200, "PUT", keyPath, `{"name":"still revoked"}`)
-	callAs(secret, 401, "GET", "/admin/users", "")
+	usable(false)
 	call(204, "DELETE", "/admin/teams/acme", "")
 	call(404, "DELETE", "/admin/teams/acme", "")
 	call(404, "GET", keyPath, "")
 
+	// Sign-ins are limited.
+	limited := false
+	for range 2 * loginsPerMinute {
+		r := httptest.NewRequest("POST", "/admin/login", strings.NewReader(`{}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		limited = limited || w.Code == http.StatusTooManyRequests
+	}
+	if !limited {
+		t.Error("sign-ins are not limited")
+	}
+	call(200, "GET", "/admin/users", "")
+
 	// Unexpected database errors stay private.
-	if _, err := pool.Exec(ctx, "ALTER TABLE users RENAME TO gone"); err != nil {
+	if _, err := pool.Exec(ctx, "ALTER TABLE teams RENAME TO gone"); err != nil {
 		t.Fatal(err)
 	}
-	if e := call(500, "GET", "/admin/users", "")["error"].(map[string]any); e["message"] != "internal error" {
+	if e := call(500, "GET", "/admin/teams", "")["error"].(map[string]any); e["message"] != "internal error" {
 		t.Errorf("got %v", e)
 	}
 }

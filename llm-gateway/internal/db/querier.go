@@ -10,14 +10,17 @@ import (
 
 type Querier interface {
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error)
-	CreateTeamIfMissing(ctx context.Context, id string) error
+	// Also removes every expired session.
+	CreateAdminSession(ctx context.Context, arg CreateAdminSessionParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeleteAdminSession(ctx context.Context, tokenHash []byte) error
 	DeleteMember(ctx context.Context, arg DeleteMemberParams) (int64, error)
 	// Fails on the foreign key while the team has a key that is not revoked.
 	DeleteTeam(ctx context.Context, id string) (int64, error)
 	DeleteUser(ctx context.Context, id string) (int64, error)
 	GetAPIKey(ctx context.Context, id string) (ApiKey, error)
 	GetAPIKeyWithTeam(ctx context.Context, id string) (GetAPIKeyWithTeamRow, error)
+	GetAdminSessionUser(ctx context.Context, tokenHash []byte) (string, error)
 	GetMember(ctx context.Context, arg GetMemberParams) (TeamUserRelation, error)
 	GetTeam(ctx context.Context, id string) (Team, error)
 	GetUser(ctx context.Context, id string) (User, error)
@@ -25,11 +28,15 @@ type Querier interface {
 	ListMembers(ctx context.Context, arg ListMembersParams) ([]TeamUserRelation, error)
 	ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error)
+	// Creates an admin, or makes an existing user one and replaces the password.
+	PutAdmin(ctx context.Context, arg PutAdminParams) error
 	PutMember(ctx context.Context, arg PutMemberParams) (TeamUserRelation, error)
 	PutTeam(ctx context.Context, arg PutTeamParams) (Team, error)
 	RevokeAPIKey(ctx context.Context, id string) (int64, error)
 	TouchAPIKey(ctx context.Context, id string) error
 	UpdateAPIKey(ctx context.Context, arg UpdateAPIKeyParams) (ApiKey, error)
+	// Keeps the password if password_hash is NULL. A new password, or losing admin
+	// access, ends the user's sessions.
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
 }
 

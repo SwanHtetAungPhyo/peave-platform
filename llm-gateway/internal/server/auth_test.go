@@ -34,7 +34,7 @@ func newFakeKeys() *fakeKeys { return &fakeKeys{rows: map[string]db.GetAPIKeyWit
 func (f *fakeKeys) add(team string, perMinute int32, expires *time.Time) string {
 	key, id, hash := apikey.New()
 	f.rows[id] = db.GetAPIKeyWithTeamRow{
-		ApiKey:            db.ApiKey{ID: id, TeamID: team, Scope: "inference", SecretHash: hash, ExpiresAt: expires},
+		ApiKey:            db.ApiKey{ID: id, TeamID: team, SecretHash: hash, ExpiresAt: expires},
 		RequestsPerMinute: perMinute,
 	}
 	return key

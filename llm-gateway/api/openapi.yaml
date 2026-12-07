@@ -22,7 +22,7 @@ tags:
   - name: usage
   - name: feedback
   - name: admin
-    description: Requires a gateway key with the `admin` scope.
+    description: Requires a session from `/admin/login`. Gateway keys do not work here.
   - name: operations
     description: For probes and monitoring. Expose on the internal network only.
 
@@ -117,10 +117,9 @@ paths:
       summary: Get token usage and cost
       x-status: planned
       description: |
-        Covers the caller's own team. Only `admin` keys may pass another `team_id`.
+        Covers the caller's own team.
       parameters:
         - $ref: "#/components/parameters/TraceId"
-        - $ref: "#/components/parameters/TeamIdFilter"
         - name: from
           in: query
           required: true
@@ -201,9 +200,69 @@ paths:
         default:
           $ref: "#/components/responses/InternalError"
 
+  /admin/login:
+    post:
+      tags: [admin]
+      operationId: adminLogin
+      summary: Sign in as an admin
+      description: |
+        Returns a session token that lasts 8 hours. All sign-ins share a limit of
+        30 a minute.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/logout:
+    post:
+      tags: [admin]
+      operationId: adminLogout
+      summary: End the current session
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      responses:
+        "204":
+          description: Signed out.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
   /admin/keys:
     post:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: createKey
       summary: Create a gateway key
       description: |
@@ -230,8 +289,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -240,6 +297,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: listKeys
       summary: List gateway keys
       description: |
@@ -263,8 +322,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -273,6 +330,8 @@ paths:
   /admin/keys/{key_id}:
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: getKey
       summary: Get a gateway key
       parameters:
@@ -292,8 +351,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -302,6 +359,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     put:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: updateKey
       summary: Change a key's name and expiry
       description: |
@@ -329,8 +388,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -339,6 +396,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     delete:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: revokeKey
       summary: Revoke a gateway key
       description: |
@@ -356,8 +415,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -368,6 +425,8 @@ paths:
   /admin/teams:
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: listTeams
       summary: List teams
       parameters:
@@ -388,8 +447,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -398,6 +455,8 @@ paths:
   /admin/teams/{team_id}:
     put:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: putTeam
       summary: Create or replace a team's settings
       description: |
@@ -425,14 +484,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
           $ref: "#/components/responses/InternalError"
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: getTeam
       summary: Get a team
       parameters:
@@ -452,8 +511,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -462,6 +519,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     delete:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: deleteTeam
       summary: Delete a team
       description: |
@@ -480,8 +539,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -494,6 +551,8 @@ paths:
   /admin/teams/{team_id}/members:
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: listMembers
       summary: List a team's members
       parameters:
@@ -515,8 +574,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -527,6 +584,8 @@ paths:
   /admin/teams/{team_id}/members/{user_id}:
     put:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: putMember
       summary: Add a user to a team or change their membership
       parameters:
@@ -553,8 +612,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -563,6 +620,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: getMember
       summary: Get a team member
       parameters:
@@ -583,8 +642,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -593,6 +650,8 @@ paths:
           $ref: "#/components/responses/InternalError"
     delete:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: deleteMember
       summary: Remove a user from a team
       parameters:
@@ -609,8 +668,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -621,6 +678,8 @@ paths:
   /admin/users:
     post:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: createUser
       summary: Create a user
       parameters:
@@ -630,7 +689,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UserSettings"
+              $ref: "#/components/schemas/CreateUserRequest"
       responses:
         "201":
           description: User created.
@@ -645,14 +704,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
           $ref: "#/components/responses/InternalError"
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: listUsers
       summary: List users
       parameters:
@@ -673,8 +734,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -683,6 +742,8 @@ paths:
   /admin/users/{user_id}:
     get:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: getUser
       summary: Get a user
       parameters:
@@ -702,8 +763,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -712,8 +771,13 @@ paths:
           $ref: "#/components/responses/InternalError"
     put:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: updateUser
       summary: Replace a user's settings
+      description: |
+        Omit `password` to keep it. A new password ends the user's sessions. You cannot
+        remove your own admin access.
       parameters:
         - $ref: "#/components/parameters/TraceId"
         - $ref: "#/components/parameters/UserId"
@@ -737,20 +801,22 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
           $ref: "#/components/responses/InternalError"
     delete:
       tags: [admin]
+      security:
+        - adminSession: []
       operationId: deleteUser
       summary: Delete a user
       description: |
-        Also removes the user from every team.
+        Also removes the user from every team. You cannot delete yourself.
       parameters:
         - $ref: "#/components/parameters/TraceId"
         - $ref: "#/components/parameters/UserId"
@@ -764,10 +830,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -816,6 +882,10 @@ components:
       scheme: bearer
       bearerFormat: gk_<id>_<secret>
       description: "Gateway API key, sent as `Authorization: Bearer gk_…`."
+    adminSession:
+      type: http
+      scheme: bearer
+      description: "Session token from `/admin/login`, sent as `Authorization: Bearer <token>`."
 
   parameters:
     GatewayKeyHeader:
@@ -1252,14 +1322,9 @@ components:
       pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
       example: acme
 
-    KeyScope:
-      type: string
-      description: "`inference` calls the `/v1` endpoints. `admin` also manages keys and teams."
-      enum: [inference, admin]
-
     CreateKeyRequest:
       type: object
-      required: [team_id, name, scope]
+      required: [team_id, name]
       additionalProperties: false
       properties:
         team_id:
@@ -1269,8 +1334,6 @@ components:
           minLength: 1
           maxLength: 100
           example: billing-service
-        scope:
-          $ref: "#/components/schemas/KeyScope"
         expires_at:
           type: string
           format: date-time
@@ -1292,7 +1355,7 @@ components:
 
     GatewayKey:
       type: object
-      required: [id, team_id, name, scope, created_at]
+      required: [id, team_id, name, created_at]
       properties:
         id:
           type: string
@@ -1301,8 +1364,6 @@ components:
           $ref: "#/components/schemas/TeamId"
         name:
           type: string
-        scope:
-          $ref: "#/components/schemas/KeyScope"
         created_at:
           type: string
           format: date-time
@@ -1386,6 +1447,61 @@ components:
           type: string
           description: Absent on the last page.
 
+    LoginRequest:
+      type: object
+      required: [id, password]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: ann
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 72
+
+    AdminSession:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token:
+          type: string
+          description: "Send it as `Authorization: Bearer <token>`."
+        expires_at:
+          type: string
+          format: date-time
+
+    Password:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 72
+      description: At most 72 bytes, so fewer characters if some are not ASCII. Never returned.
+
+    CreateUserRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._@-]{0,63}$"
+          description: Used to sign in, and cannot be changed. Omit to get a generated one.
+          example: ann
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        is_admin:
+          type: boolean
+          default: false
+          description: Admins can sign in and manage everything. They need a password.
+        password:
+          $ref: "#/components/schemas/Password"
+
     UserSettings:
       type: object
       required: [name]
@@ -1398,7 +1514,9 @@ components:
         is_admin:
           type: boolean
           default: false
-          description: Stored, but grants nothing yet. Access to `/admin` comes from the key's scope.
+          description: Admins can sign in and manage everything. They need a password.
+        password:
+          $ref: "#/components/schemas/Password"
 
     GatewayUser:
       type: object
@@ -1513,7 +1631,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Unauthorized:
-      description: Missing or invalid gateway key.
+      description: Missing or invalid credentials.
       content:
         application/json:
           schema:
@@ -1531,7 +1649,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: The resource is still in use.
+      description: The resource's current state does not allow this.
       content:
         application/json:
           schema:

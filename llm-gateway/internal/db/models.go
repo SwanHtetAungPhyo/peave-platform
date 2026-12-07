@@ -8,11 +8,17 @@ import (
 	"time"
 )
 
+type AdminSession struct {
+	TokenHash []byte
+	UserID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type ApiKey struct {
 	ID         string
 	TeamID     string
 	Name       string
-	Scope      string
 	SecretHash []byte
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
@@ -38,8 +44,9 @@ type TeamUserRelation struct {
 }
 
 type User struct {
-	ID        string
-	Name      string
-	IsAdmin   bool
-	CreatedAt time.Time
+	ID           string
+	Name         string
+	IsAdmin      bool
+	CreatedAt    time.Time
+	PasswordHash *string
 }

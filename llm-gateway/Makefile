@@ -6,7 +6,7 @@ GEN_OUT := internal/api/api.gen.go
 
 ADMIN_OUT := internal/adminapi/adminapi.gen.go
 
-.PHONY: help deps generate generate-admin generate-db gen-clean run
+.PHONY: help deps generate generate-admin generate-db migrate gen-clean run
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -30,6 +30,11 @@ generate-admin: ## Generate the /admin server and types only
 
 generate-db: ## Generate internal/db from db/schema and db/queries
 	sqlc generate
+
+migrate: ## Create or update the tables in the database that DATABASE_URL in .env points to
+	@# Every file in db/schema must be safe to run again.
+	@go run github.com/joho/godotenv/cmd/godotenv@v1.5.1 sh -c \
+		'cat db/schema/*.sql | psql "$${DATABASE_URL:?is not set in .env}" -X -q -v ON_ERROR_STOP=1 --single-transaction -f -'
 
 gen-clean: ## Remove generated code
 	rm -f $(GEN_OUT)

@@ -1,11 +1,11 @@
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id         text PRIMARY KEY,
     name       text NOT NULL,
     is_admin   boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE teams (
+CREATE TABLE IF NOT EXISTS teams (
     id                  text PRIMARY KEY,
     name                text NOT NULL,
     requests_per_minute integer NOT NULL DEFAULT 60 CHECK (requests_per_minute > 0),
@@ -13,7 +13,7 @@ CREATE TABLE teams (
     created_at          timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE team_user_relation (
+CREATE TABLE IF NOT EXISTS team_user_relation (
     relation_id      text PRIMARY KEY,
     team_id          text NOT NULL REFERENCES teams (id) ON DELETE CASCADE,
     user_id          text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -23,9 +23,9 @@ CREATE TABLE team_user_relation (
     UNIQUE (team_id, user_id)
 );
 
-CREATE INDEX team_user_relation_user_id ON team_user_relation (user_id);
+CREATE INDEX IF NOT EXISTS team_user_relation_user_id ON team_user_relation (user_id);
 
-CREATE TABLE api_keys (
+CREATE TABLE IF NOT EXISTS api_keys (
     id           text PRIMARY KEY,         -- the middle part of the key
     team_id      text NOT NULL REFERENCES teams (id),
     name         text NOT NULL,            -- such as billing-service
@@ -37,4 +37,4 @@ CREATE TABLE api_keys (
     revoked_at   timestamptz
 );
 
-CREATE INDEX api_keys_team_id ON api_keys (team_id);
+CREATE INDEX IF NOT EXISTS api_keys_team_id ON api_keys (team_id);

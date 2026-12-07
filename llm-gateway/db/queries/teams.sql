@@ -4,9 +4,6 @@ ON CONFLICT (id) DO UPDATE
 SET name = excluded.name, requests_per_minute = excluded.requests_per_minute, allowed_models = excluded.allowed_models
 RETURNING *;
 
--- name: CreateTeamIfMissing :exec
-INSERT INTO teams (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING;
-
 -- name: GetTeam :one
 SELECT * FROM teams WHERE id = $1;
 

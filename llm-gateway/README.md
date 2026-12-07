@@ -12,6 +12,7 @@ An OpenAI-style gateway for chat completions. The full API contract is in
 | `GET` | `/v1/models` | List the models and aliases a key can use | Planned |
 | `GET` | `/v1/usage` | Get token usage and cost by day or model | Planned |
 | `POST` | `/v1/feedback` | Rate a completion to improve routing | Planned |
+| `POST` | `/admin/login`, `/admin/logout` | Sign in as an admin with an ID and password, or sign out | Available |
 | `POST`, `GET` | `/admin/users` | Create or list users | Available |
 | `GET`, `PUT`, `DELETE` | `/admin/users/{user_id}` | Get, change or delete a user | Available |
 | `GET` | `/admin/teams` | List teams | Available |
@@ -24,8 +25,9 @@ An OpenAI-style gateway for chat completions. The full API contract is in
 | `GET` | `/readyz` | Check that the gateway can take traffic | Planned |
 | `GET` | `/metrics` | Prometheus metrics | Planned |
 
-`/v1` and `/admin` use `Authorization: Bearer gk_…` with a key stored in Postgres,
-and `/admin` needs the `admin` scope. Chat remembers a key in memory for 10 seconds,
+`/v1` uses `Authorization: Bearer gk_…` with a key stored in Postgres. `/admin` needs
+the token from `/admin/login` instead, which lasts 8 hours; keys do not work there.
+All sign-ins share a limit of 30 a minute. Chat remembers a key in memory for 10 seconds,
 so a revoked key can work that much longer. The team and its `requests_per_minute`
 come from the key. A team's `allowed_models` is saved but not enforced yet. Keep
 `/readyz` and `/metrics` on the internal network.
@@ -78,32 +80,28 @@ The server listens on `:8080`; set `ADDR` to change it.
 features. When you build one, add its operation to `api/codegen.yaml` or delete its
 action from `api/built.overlay.yaml`.
 
-## Set up Postgres and the first key
+## Set up Postgres and the first admin
 
 Chat and `/admin` return `503` without it. Set `DATABASE_URL` in `.env` to the same database, then:
 
 ```sh
 createdb llm_gateway
-psql postgres://localhost:5432/llm_gateway -f db/schema/schema.sql
-go run ./cmd/adminkey   # prints the first admin key once
+make migrate                  # creates or updates the tables
+go run ./cmd/admin -id ann    # asks for a password
 ```
 
-After changing `db/`, run `make generate-db`. After changing an `/admin` operation
+Run the second command again to replace a forgotten password. Then sign in on the
+[admin website](../admin/README.md) to create teams, keys and more admins.
+
+To change the tables, add a numbered file to `db/schema` that is safe to run twice,
+then run `make migrate`. After changing `db/`, run `make generate-db`. After changing an `/admin` operation
 in the OpenAPI file, run `make generate-admin`. To run the admin tests, set
 `TEST_DATABASE_URL`; they use a temporary schema and are skipped without it.
 
 ## Chat from the terminal
 
-With the server running, create a chat key with your admin key. The `platform` team
-was created by `cmd/adminkey`:
-
-```sh
-curl localhost:8080/admin/keys -H "Authorization: Bearer $ADMIN_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"team_id":"platform","name":"terminal","scope":"inference"}'
-```
-
-Then chat with the `secret` from the answer:
+With the server running, create a team and a key on the admin website. Then chat with
+that key:
 
 ```sh
 export GATEWAY_KEY=gk_...
