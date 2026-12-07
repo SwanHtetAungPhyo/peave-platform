@@ -12,16 +12,21 @@ An OpenAI-style gateway for chat completions. The full API contract is in
 | `GET` | `/v1/models` | List the models and aliases a key can use | Planned |
 | `GET` | `/v1/usage` | Get token usage and cost by day or model | Planned |
 | `POST` | `/v1/feedback` | Rate a completion to improve routing | Planned |
-| `POST` | `/admin/keys` | Create a gateway key | Planned |
-| `GET` | `/admin/keys` | List keys, without their secrets | Planned |
-| `DELETE` | `/admin/keys/{key_id}` | Revoke a key | Planned |
-| `PUT` | `/admin/teams/{team_id}` | Set a team's limits, budget and allowed models | Planned |
+| `POST`, `GET` | `/admin/users` | Create or list users | Available |
+| `GET`, `PUT`, `DELETE` | `/admin/users/{user_id}` | Get, change or delete a user | Available |
+| `GET` | `/admin/teams` | List teams | Available |
+| `PUT`, `GET`, `DELETE` | `/admin/teams/{team_id}` | Create or change, get or delete a team | Available |
+| `GET` | `/admin/teams/{team_id}/members` | List a team's members | Available |
+| `PUT`, `GET`, `DELETE` | `/admin/teams/{team_id}/members/{user_id}` | Add or change, get or remove a member | Available |
+| `POST`, `GET` | `/admin/keys` | Create a gateway key, or list keys without their secrets | Available |
+| `GET`, `PUT`, `DELETE` | `/admin/keys/{key_id}` | Get, change or revoke a key | Available |
 | `GET` | `/healthz` | Check that the process is running (not in the OpenAPI file) | Available |
 | `GET` | `/readyz` | Check that the gateway can take traffic | Planned |
 | `GET` | `/metrics` | Prometheus metrics | Planned |
 
-`/v1` and `/admin` use `Authorization: Bearer gk_…`. The planned `/admin`
-endpoints need a key with the `admin` scope. Keep `/readyz` and `/metrics` on
+`/v1` and `/admin` use `Authorization: Bearer gk_…`. `/admin` needs a
+stored key with the `admin` scope. `/v1` does not check stored keys yet: it accepts
+any `gk_…` value, and team limits and allowed models are not enforced. Keep `/readyz` and `/metrics` on
 the internal network.
 
 Also planned for chat completions: `max_tokens`, `response_format` and tool calls.
@@ -35,13 +40,14 @@ Also planned for chat completions: `max_tokens`, `response_format` and tool call
 - Regex guardrail and LLM judge for prompt injection
 - Request rate limit per team
 - Idempotency keys
+- Users, teams, members and gateway keys in Postgres, managed through `/admin`
 - Semantic cache (off by default)
 - `auto` model routing with rules and a complexity agent (off by default)
 
 **Planned, in build order**
 
 1. More providers
-2. Real API keys, with the team taken from the key
+2. Check stored keys on `/v1`, with the team and its limits taken from the key
 3. Token limits and monthly budgets
 4. Judge timeout
 5. Retries, provider fallback and circuit breakers
@@ -67,6 +73,20 @@ prompt judge, complexity agent and semantic cache always need the Gemini key.
 The server listens on `:8080`; set `ADDR` to change it. Don't use `make run` or
 `make generate` until the planned endpoints have handlers: they regenerate the
 Go code from the OpenAPI file, and the build then fails.
+
+## Set up the admin endpoints
+
+They need Postgres. Set `DATABASE_URL` in `.env` to the same database, then:
+
+```sh
+createdb llm_gateway
+psql postgres://localhost:5432/llm_gateway -f db/schema/schema.sql
+go run ./cmd/adminkey   # prints the first admin key once
+```
+
+After changing `db/`, run `make generate-db`. After changing an `/admin` operation
+in the OpenAPI file, run `make generate-admin`. To run the admin tests, set
+`TEST_DATABASE_URL`; they use a temporary schema and are skipped without it.
 
 ## Chat from the terminal
 

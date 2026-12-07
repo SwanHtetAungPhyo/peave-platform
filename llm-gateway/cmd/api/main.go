@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io/fs"
 	"log"
@@ -11,11 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/genai"
 
+	"peave.ai.llm.gateway/internal/db"
 	"peave.ai.llm.gateway/internal/handlers"
 	"peave.ai.llm.gateway/internal/server"
 	"peave.ai.llm.gateway/internal/services/complexity_agent"
@@ -43,13 +46,10 @@ func main() {
 	}
 
 	guards := guardrail.NewGuards()
-	rdb := redis.NewClient(&redis.Options{
-		Addr:         envOr("REDIS_ADDR", "localhost:6379"),
-		DialTimeout:  200 * time.Millisecond,
-		ReadTimeout:  100 * time.Millisecond,
-		WriteTimeout: 100 * time.Millisecond,
-		MaxRetries:   1,
-	})
+	rdb := redis.NewClient(redisOptions())
+	if err := rdb.Ping(context.Background()).Err(); err != nil {
+		log.Printf("redis unavailable, rate limits are per process and idempotency keys are off: %v", err)
+	}
 	defer func(rdb *redis.Client) {
 		err := rdb.Close()
 		if err != nil {
@@ -66,7 +66,20 @@ func main() {
 	}
 	judge := newJudge(context.Background())
 
-	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background()), newConnector(context.Background())), limiter.New(rdb), limits)
+	var store db.Querier // nil turns the /admin endpoints off
+	if url := os.Getenv("DATABASE_URL"); url == "" {
+		log.Printf("admin endpoints disabled: DATABASE_URL not set")
+	} else {
+		// The error is not logged because it can quote the URL.
+		pool, err := pgxpool.New(context.Background(), url)
+		if err != nil {
+			log.Fatal("cannot read DATABASE_URL: check its format")
+		}
+		defer pool.Close()
+		store = db.New(pool)
+	}
+
+	r, err := server.New(handlers.New(guards, judge, idempotency.New(rdb, 0, 0), newSemanticCache(context.Background(), rdb), newRouter(context.Background()), newConnector(context.Background())), limiter.New(rdb), limits, store)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -100,6 +113,23 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+func redisOptions() *redis.Options {
+	opts := &redis.Options{
+		Addr:         envOr("REDIS_ADDR", "localhost:6379"),
+		Username:     os.Getenv("REDIS_USERNAME"),
+		Password:     os.Getenv("REDIS_PASSWORD"),
+		DialTimeout:  200 * time.Millisecond,
+		ReadTimeout:  100 * time.Millisecond,
+		WriteTimeout: 100 * time.Millisecond,
+		MaxRetries:   1,
+	}
+	if os.Getenv("REDIS_TLS") == "true" {
+		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		opts.DialTimeout = time.Second // the handshake adds round trips
+	}
+	return opts
 }
 
 // newConnector serves the models of every provider that has an API key. It

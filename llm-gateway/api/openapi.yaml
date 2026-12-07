@@ -205,7 +205,6 @@ paths:
       tags: [admin]
       operationId: createKey
       summary: Create a gateway key
-      x-status: planned
       description: |
         The full key is returned once and cannot be retrieved later.
       parameters:
@@ -242,7 +241,6 @@ paths:
       tags: [admin]
       operationId: listKeys
       summary: List gateway keys
-      x-status: planned
       description: |
         Never returns key secrets.
       parameters:
@@ -252,7 +250,7 @@ paths:
         - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
-          description: A page of keys, newest first.
+          description: A page of keys, ordered by ID.
           headers:
             X-Trace-Id:
               $ref: "#/components/headers/TraceId"
@@ -272,11 +270,76 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   /admin/keys/{key_id}:
+    get:
+      tags: [admin]
+      operationId: getKey
+      summary: Get a gateway key
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/KeyId"
+      responses:
+        "200":
+          description: The key, without its secret.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [admin]
+      operationId: updateKey
+      summary: Change a key's name and expiry
+      description: |
+        Omit `expires_at` for a key that does not expire. A revoked key stays revoked.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/KeyId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateKeyRequest"
+      responses:
+        "200":
+          description: Key updated.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [admin]
       operationId: revokeKey
       summary: Revoke a gateway key
-      x-status: planned
       description: |
         Revoking an already revoked key also returns 204.
       parameters:
@@ -288,6 +351,8 @@ paths:
           headers:
             X-Trace-Id:
               $ref: "#/components/headers/TraceId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -299,12 +364,41 @@ paths:
         default:
           $ref: "#/components/responses/InternalError"
 
+  /admin/teams:
+    get:
+      tags: [admin]
+      operationId: listTeams
+      summary: List teams
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of teams, ordered by ID.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
   /admin/teams/{team_id}:
     put:
       tags: [admin]
       operationId: putTeam
       summary: Create or replace a team's settings
-      x-status: planned
       description: |
         Replaces all settings. An omitted optional field returns to its default.
       parameters:
@@ -318,16 +412,7 @@ paths:
               $ref: "#/components/schemas/TeamSettings"
       responses:
         "200":
-          description: Team updated.
-          headers:
-            X-Trace-Id:
-              $ref: "#/components/headers/TraceId"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Team"
-        "201":
-          description: Team created.
+          description: Team created or updated.
           headers:
             X-Trace-Id:
               $ref: "#/components/headers/TraceId"
@@ -341,6 +426,347 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [admin]
+      operationId: getTeam
+      summary: Get a team
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+      responses:
+        "200":
+          description: The team.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [admin]
+      operationId: deleteTeam
+      summary: Delete a team
+      description: |
+        Also deletes its memberships and revoked keys. Returns 409 while the team
+        has a key that is not revoked.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+      responses:
+        "204":
+          description: Team deleted.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/teams/{team_id}/members:
+    get:
+      tags: [admin]
+      operationId: listMembers
+      summary: List a team's members
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of members, ordered by user ID.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/teams/{team_id}/members/{user_id}:
+    put:
+      tags: [admin]
+      operationId: putMember
+      summary: Add a user to a team or change their membership
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberSettings"
+      responses:
+        "200":
+          description: Member added or updated.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [admin]
+      operationId: getMember
+      summary: Get a team member
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: The member.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [admin]
+      operationId: deleteMember
+      summary: Remove a user from a team
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/TeamId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204":
+          description: Member removed.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/users:
+    post:
+      tags: [admin]
+      operationId: createUser
+      summary: Create a user
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserSettings"
+      responses:
+        "201":
+          description: User created.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [admin]
+      operationId: listUsers
+      summary: List users
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of users, ordered by ID.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+
+  /admin/users/{user_id}:
+    get:
+      tags: [admin]
+      operationId: getUser
+      summary: Get a user
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: The user.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [admin]
+      operationId: updateUser
+      summary: Replace a user's settings
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserSettings"
+      responses:
+        "200":
+          description: User updated.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [admin]
+      operationId: deleteUser
+      summary: Delete a user
+      description: |
+        Also removes the user from every team.
+      parameters:
+        - $ref: "#/components/parameters/TraceId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204":
+          description: User deleted.
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -387,7 +813,7 @@ components:
     gatewayKey:
       type: http
       scheme: bearer
-      bearerFormat: gk_<team>_<scope>_<secret>
+      bearerFormat: gk_<id>_<secret>
       description: "Gateway API key, sent as `Authorization: Bearer gk_…`."
 
   parameters:
@@ -436,7 +862,16 @@ components:
         type: string
         minLength: 1
         maxLength: 64
-      example: key_01J9ZK
+      example: 7K2QFZ4MXW3A
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+      example: usr_7K2QFZ4MXW3ATN5B6CJDHPLRVE
     Limit:
       name: limit
       in: query
@@ -830,13 +1265,27 @@ components:
           format: date-time
           description: Omit for a key that does not expire.
 
+    UpdateKeyRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expires_at:
+          type: string
+          format: date-time
+          description: Omit for a key that does not expire.
+
     GatewayKey:
       type: object
       required: [id, team_id, name, scope, created_at]
       properties:
         id:
           type: string
-          example: key_01J9ZK
+          example: 7K2QFZ4MXW3A
         team_id:
           $ref: "#/components/schemas/TeamId"
         name:
@@ -880,7 +1329,7 @@ components:
 
     TeamSettings:
       type: object
-      required: [name, requests_per_minute, tokens_per_minute]
+      required: [name]
       additionalProperties: false
       properties:
         name:
@@ -889,31 +1338,22 @@ components:
           maxLength: 100
         requests_per_minute:
           type: integer
+          format: int32
           minimum: 1
-        tokens_per_minute:
-          type: integer
-          format: int64
-          minimum: 1
-        monthly_budget_microusd:
-          type: integer
-          format: int64
-          minimum: 0
-          description: Monthly spending limit in millionths of a US dollar. Omit for no limit.
+          maximum: 1000000
+          default: 60
+          description: Stored, but not enforced yet.
         allowed_models:
           type: array
           uniqueItems: true
-          description: Models and aliases the team may use. Omit to allow all.
+          description: Models and aliases the team may use. Omit to allow all. Stored, but not enforced yet.
           items:
             type: string
             minLength: 1
-        costly_errors:
-          type: boolean
-          default: false
-          description: Wrong answers are expensive for this team, so `auto` goes one tier up.
 
     Team:
       type: object
-      required: [id, settings, created_at, updated_at]
+      required: [id, settings, created_at]
       properties:
         id:
           $ref: "#/components/schemas/TeamId"
@@ -922,9 +1362,102 @@ components:
         created_at:
           type: string
           format: date-time
-        updated_at:
+
+    TeamList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Team"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+
+    UserSettings:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        is_admin:
+          type: boolean
+          default: false
+          description: Stored, but grants nothing yet. Access to `/admin` comes from the key's scope.
+
+    GatewayUser:
+      type: object
+      required: [id, name, is_admin, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        is_admin:
+          type: boolean
+        created_at:
           type: string
           format: date-time
+
+    UserList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayUser"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
+
+    MemberSettings:
+      type: object
+      required: [position]
+      additionalProperties: false
+      properties:
+        position:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: engineer
+        is_active_member:
+          type: boolean
+          default: true
+
+    Member:
+      type: object
+      required: [relation_id, team_id, user_id, position, is_active_member, created_at]
+      properties:
+        relation_id:
+          type: string
+        team_id:
+          $ref: "#/components/schemas/TeamId"
+        user_id:
+          type: string
+        position:
+          type: string
+        is_active_member:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    MemberList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        next_cursor:
+          type: string
+          description: Absent on the last page.
 
     Readiness:
       type: object
@@ -982,6 +1515,12 @@ components:
             $ref: "#/components/schemas/Error"
     NotFound:
       description: The resource does not exist or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: The resource is still in use.
       content:
         application/json:
           schema:

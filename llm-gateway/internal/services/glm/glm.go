@@ -69,8 +69,10 @@ type (
 	}
 )
 
-func (e *apiError) code() string  { return strings.Trim(string(e.Code), `"`) }
-func (e *apiError) Error() string { return fmt.Sprintf("glm: code %s: %s", e.code(), e.Message) }
+func (e *apiError) code() string { return strings.Trim(string(e.Code), `"`) }
+func (e *apiError) Error() string {
+	return fmt.Sprintf("glm: code %s: %s", e.code(), e.Message)
+}
 
 func (c *Connector) Stream(ctx context.Context, req connector.Request) iter.Seq2[connector.Event, error] {
 	return func(yield func(connector.Event, error) bool) {
@@ -103,7 +105,12 @@ func (c *Connector) stream(ctx context.Context, req connector.Request, emit func
 	if err != nil {
 		return &connector.Error{Kind: connector.Unavailable, Err: err}
 	}
-	defer resp.Body.Close()
+	defer func(Body io.ReadCloser) {
+		err := Body.Close()
+		if err != nil {
+
+		}
+	}(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		return finishIfFiltered(readError(resp), emit)
 	}

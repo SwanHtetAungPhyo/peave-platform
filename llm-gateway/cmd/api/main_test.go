@@ -1,0 +1,44 @@
+package main
+
+import (
+	"context"
+	"testing"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+)
+
+func TestRedisLogin(t *testing.T) {
+	srv := miniredis.RunT(t)
+	srv.RequireAuth("default-pass")
+	srv.RequireUserAuth("gateway", "user-pass")
+	t.Setenv("REDIS_ADDR", srv.Addr())
+	for name, tc := range map[string]struct {
+		user, pass string
+		ok         bool
+	}{
+		"default user":   {"", "default-pass", true},
+		"named user":     {"gateway", "user-pass", true},
+		"wrong password": {"gateway", "nope", false},
+		"no password":    {"", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("REDIS_USERNAME", tc.user)
+			t.Setenv("REDIS_PASSWORD", tc.pass)
+			rdb := redis.NewClient(redisOptions())
+			defer rdb.Close()
+			if err := rdb.Ping(context.Background()).Err(); (err == nil) != tc.ok {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestRedisTLS(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+		t.Setenv("REDIS_TLS", value)
+		if got := redisOptions().TLSConfig != nil; got != want {
+			t.Errorf("REDIS_TLS=%q: TLS %v, want %v", value, got, want)
+		}
+	}
+}
